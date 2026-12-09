@@ -1,6 +1,8 @@
 import type { PrismaClient } from '@prisma/client';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { authRoutes } from './handlers/auth.js';
+import { casesRoutes } from './handlers/cases.js';
+import { scheduleRoutes } from './handlers/schedule.js';
 import { registerAuth } from './plugins/auth.js';
 import { registerErrorHandler } from './plugins/errorHandler.js';
 import { registerPrisma } from './plugins/prisma.js';
@@ -25,6 +27,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     async (api) => {
       api.get('/health', async () => ({ status: 'ok' }));
       await api.register(authRoutes);
+      await api.register(casesRoutes);
+      await api.register(scheduleRoutes);
     },
     { prefix: '/api/v1' },
   );
