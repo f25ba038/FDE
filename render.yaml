@@ -1,0 +1,24 @@
+# Render（https://render.com）のブループリント。
+# Render の管理画面で「New > Blueprint」からこのリポジトリを選ぶと、API サーバーが作られる。
+# 実習用の構成：DB は SQLite（サーバー内のファイル）。再起動・再デプロイのたびにシードのデータへ戻る。
+services:
+  - type: web
+    name: printlink-api
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm ci --include=dev && npm run prisma:generate -w backend
+    startCommand: cd backend && npx prisma db push --skip-generate && npx tsx prisma/seed.ts && npx tsx src/server.ts
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        value: file:./dev.db
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: MAIL_TRANSPORT
+        value: console
+      - key: STORAGE_DIR
+        value: ./storage
