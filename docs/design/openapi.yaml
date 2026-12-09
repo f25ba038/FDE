@@ -4469,6 +4469,34 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/AccountingPeriod'
+  /accounting-periods/{period}/warnings:
+    get:
+      tags: [accounting]
+      operationId: getAccountingPeriodWarnings
+      summary: 締め前の警告（未請求の売上・未消込の入金・見込みのままの原価。月末日までが対象）
+      x-stage: 3
+      x-roles: [ACCOUNTING, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/PeriodPath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClosingWarnings'
+              example:
+                period: '2026-12'
+                hasWarnings: true
+                items:
+                  - code: UNBILLED_SALES
+                    message: 未請求の売上が 2 件あります。
+                    count: 2
+                    amount: 220000
+                  - code: ESTIMATED_COSTS
+                    message: 見込みのままの原価が 1 件あります（実額を入力してください）。
+                    count: 1
+                    amount: 30000
   /accounting-periods/{period}/close:
     post:
       tags: [accounting]
@@ -8247,6 +8275,32 @@ components:
           type: number
           nullable: true
           description: 確定納期までに全数出荷した受注の割合（%）。提案書 5.1 の指標4
+    ClosingWarnings:
+      type: object
+      description: 締め前の警告。締めは止めず、確認を促すだけ
+      required: [period, hasWarnings, items]
+      properties:
+        period:
+          type: string
+        hasWarnings:
+          type: boolean
+        items:
+          type: array
+          items:
+            type: object
+            required: [code, message, count, amount]
+            properties:
+              code:
+                type: string
+                enum: [UNBILLED_SALES, UNALLOCATED_PAYMENTS, ESTIMATED_COSTS]
+                description: UNBILLED_SALES＝未請求の売上、UNALLOCATED_PAYMENTS＝未消込の入金、ESTIMATED_COSTS＝見込みのままの原価
+              message:
+                type: string
+              count:
+                type: integer
+              amount:
+                type: integer
+                description: 合計金額（円）。売上は税込、入金は未消込残、原価は見込み額
     AccountingPeriod:
       type: object
       required: [period, status]

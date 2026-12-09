@@ -437,11 +437,38 @@ export async function monthlySummary(db: Db, fromPeriod: string, toPeriod: strin
       receivableBalance: tb.rows.find((r) => r.accountCode === '1130')?.closingBalance ?? 0,
       reprintCount,
       orderCount,
-      // TODO: 納期遵守率（出荷データとの突き合わせ）は出荷担当の実装後に入れる
-      onTimeDeliveryRate: null,
+      onTimeDeliveryRate: await onTimeDeliveryRate(db, from, to),
     });
   }
   return items;
+}
+
+/**
+ * 納期遵守率（08 §7）：月内に全数出荷した受注のうち、最後の出荷日 ≤ 確定納期 の割合（%、小数1桁）。
+ * 出荷は確定済み（SHIPPED）だけを使う。対象の受注がなければ null。
+ * 【仮定】分納の合意で残りの予定日を変えた場合も、比較するのは受注の確定納期（confirmedDueDate）。
+ */
+export async function onTimeDeliveryRate(db: Db, from: string, to: string): Promise<number | null> {
+  // 月内に確定出荷がある受注だけを候補にし、各受注の全出荷から「全数出荷した日」を求める
+  const candidates = await db.order.findMany({
+    where: { shipments: { some: { status: 'SHIPPED', shipmentDate: { gte: from, lte: to } } } },
+    select: {
+      quantity: true,
+      confirmedDueDate: true,
+      shipments: { where: { status: 'SHIPPED' }, select: { quantity: true, shipmentDate: true } },
+    },
+  });
+  let total = 0;
+  let onTime = 0;
+  for (const o of candidates) {
+    const shipped = o.shipments.reduce((s, x) => s + x.quantity, 0);
+    if (shipped < o.quantity) continue; // まだ残数がある
+    const last = o.shipments.reduce((m, x) => (x.shipmentDate > m ? x.shipmentDate : m), '');
+    if (last < from || last > to) continue; // 全数出荷した月が別の月
+    total += 1;
+    if (last <= o.confirmedDueDate) onTime += 1;
+  }
+  return total === 0 ? null : Math.round((onTime / total) * 1000) / 10;
 }
 
 // ---------------------------------------------------------------- 勘定科目マスタ

@@ -158,7 +158,7 @@ export async function casesRoutes(app: FastifyInstance): Promise<void> {
   app.post('/cases/:caseId/cancel', async (request) => {
     const user = requireRole(request, 'SALES', 'ADMIN');
     const { caseId } = IdParam.parse(request.params);
-    // TODO(出荷担当): 出荷確定がないことの確認（段階1では出荷確定は IN_PRODUCTION→SHIPPED 系の状態遷移で防がれる）
+    // 確定済み出荷があれば 422。作業指示の取消・予約の解放は closeCase の中
     return closeCase(app.prisma, caseId, 'CANCELLED', ReasonRequest.parse(request.body ?? {}), user);
   });
 

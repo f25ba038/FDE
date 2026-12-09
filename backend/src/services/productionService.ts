@@ -666,3 +666,93 @@ export async function getOrderProgress(db: Db, orderId: number) {
     nextScheduledDate,
   };
 }
+
+// ---------------- 残数の再製造（F08-04） ----------------
+
+/**
+ * 分納で残数があるとき、残数分の作業指示（kind=REMAINDER）を自動で作る（02 §1.2 の H3「残数あり」→ P11）。
+ * 出荷確定（shipmentService.confirmShipment）と同じトランザクションで呼ぶ。
+ *
+ * 作る部数 = 受注部数 − 良品累計（取消以外の作業指示） − 製造待ちの部数（ISSUED/IN_PROGRESS の指示部数 − その良品）
+ * - 0 以下なら作らない（良品は足りていて出荷待ちだけ、または製造中の指示で足りる）。
+ * - 【仮定】作業指示が1件もない受注は対象外（作業指示を経ない出荷）。
+ * - 【仮定】引渡予定日は「最後に確定した出荷の次回予定日」→「最新の分納合意の残り予定日」の順で引き継ぐ。
+ * - 担当者・加工指示は直近の作業指示から写す。工程予約は制作が工程表で追加する（F05-08）。
+ * 作ったら作業指示の id、作らなければ null を返す。
+ */
+export async function createRemainderWorkOrderIfNeeded(
+  tx: Prisma.TransactionClient,
+  orderId: number,
+  actor: Actor,
+): Promise<number | null> {
+  const order = await findOrder(tx, orderId);
+  const c = order.case;
+  if (!['IN_PRODUCTION', 'PARTIALLY_SHIPPED'].includes(c.status)) return null;
+  const workOrders = await tx.workOrder.findMany({
+    where: { orderId, status: { not: 'CANCELLED' } },
+    include: { productionResults: true },
+    orderBy: [{ issueDate: 'desc' }, { id: 'desc' }],
+  });
+  if (workOrders.length === 0) return null;
+
+  const shipments = await tx.shipment.findMany({ where: { orderId }, orderBy: [{ confirmedAt: 'desc' }, { id: 'desc' }] });
+  const remaining = remainingQuantity(
+    order.quantity,
+    shipments.map((s) => ({ quantity: s.quantity, status: s.status as ShipmentStatus })),
+  );
+  if (remaining <= 0) return null;
+
+  let good = 0;
+  let pending = 0;
+  for (const w of workOrders) {
+    const g = totals(w.productionResults).good;
+    good += g;
+    if (w.status === 'ISSUED' || w.status === 'IN_PROGRESS') pending += Math.max(0, w.instructedQuantity - g);
+  }
+  const quantity = order.quantity - good - pending;
+  if (quantity <= 0) return null;
+
+  const agreement = await tx.splitAgreement.findFirst({ where: { orderId }, orderBy: [{ agreedAt: 'desc' }, { id: 'desc' }] });
+  const lastShipped = shipments.find((s) => s.status === 'SHIPPED');
+  const handoverDate = lastShipped?.nextScheduledDate ?? agreement?.remainingDueDate ?? null;
+  const base = workOrders[0]!;
+
+  const workOrderNo = await nextNumber(tx, 'W');
+  const w = await tx.workOrder.create({
+    data: {
+      workOrderNo,
+      orderId,
+      kind: 'REMAINDER',
+      status: 'ISSUED',
+      issueDate: toBusinessDate(),
+      instructedQuantity: quantity,
+      productionUserId: base.productionUserId,
+      processingInstruction: base.processingInstruction,
+      handoverDate,
+      splitInstruction: `分納の残数分（残数 ${remaining} 部のうち未製造 ${quantity} 部）`,
+      createdBy: actor.id,
+      updatedBy: actor.id,
+    },
+  });
+  await addActivity(tx, c.id, 'WORK_ORDER_ISSUED', `残数分の作業指示 ${workOrderNo}（${quantity}部）を作成しました`, actor.id, {
+    workOrderId: w.id,
+    kind: 'REMAINDER',
+  });
+  await notify(tx, {
+    event: 'WORK_ORDER_ISSUED',
+    ...(base.productionUserId ? { userIds: [base.productionUserId] } : { roles: ['PRODUCTION'] }),
+    caseId: c.id,
+    title: `残数分の作業指示 ${workOrderNo} を作成：${c.title}（${quantity}部）`,
+    body: handoverDate ? `引渡予定 ${handoverDate}。工程表で予約を追加してください。` : '工程表で予約を追加してください。',
+  });
+  return w.id;
+}
+
+/** 案件の取消（T06）で、受注の作業指示（完了・取消以外）を取り消す。取り消した件数を返す。 */
+export async function cancelOpenWorkOrders(tx: Prisma.TransactionClient, orderId: number, actor: Actor): Promise<number> {
+  const res = await tx.workOrder.updateMany({
+    where: { orderId, status: { in: ['ISSUED', 'IN_PROGRESS'] } },
+    data: { status: 'CANCELLED', version: { increment: 1 }, updatedBy: actor.id },
+  });
+  return res.count;
+}
