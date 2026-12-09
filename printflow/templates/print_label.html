@@ -1,0 +1,15 @@
+{% extends "_print_base.html" %}
+{% block title %}配送ラベル {{ job_no(job.id) }}{% endblock %}
+{% block page %}
+<div style="border:3px solid #111; padding:16px; max-width:120mm">
+  <div style="font-size:12px">お届け先</div>
+  <div style="font-size:22px; font-weight:bold">{{ customer.name }} 御中</div>
+  <div style="margin-top:12px; font-size:12px">品名</div>
+  <div style="font-size:16px">{{ job.product }}（{{ job.paper }}）</div>
+  <div style="margin-top:12px; display:flex; justify-content:space-between">
+    <div><span style="font-size:12px">案件番号</span><br><strong style="font-size:20px">{{ job_no(job.id) }}</strong></div>
+    <div><span style="font-size:12px">数量</span><br><strong style="font-size:20px">{{ (job.ship_qty or 0)|num }}部</strong></div>
+  </div>
+</div>
+<p style="font-size:12px">梱包時に案件番号と数量を現物と照合してください。</p>
+{% endblock %}

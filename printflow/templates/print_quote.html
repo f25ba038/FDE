@@ -1,0 +1,21 @@
+{% extends "_print_base.html" %}
+{% block title %}見積書 {{ job_no(job.id) }}{% endblock %}
+{% block page %}
+<h1>御見積書</h1>
+<div class="meta">
+  <div><strong style="font-size:18px">{{ job.customer_name }} 御中</strong></div>
+  <div>見積番号：{{ job_no(job.id) }}-{{ job.quote_version }}<br>発行日：{{ (job.quoted_at or '')[:10] }}</div>
+</div>
+<p>下記の通りお見積り申し上げます。</p>
+<p>御見積金額 <span class="total">{{ job.quote_amount|yen }}</span>（税抜）</p>
+<table>
+  <tr><th>品名</th><td>{{ job.product }}</td></tr>
+  <tr><th>用紙</th><td>{{ job.paper }}</td></tr>
+  <tr><th>部数</th><td>{{ job.quantity|num }}部</td></tr>
+  <tr><th>納期</th><td>{{ job.due_date }}</td></tr>
+  <tr><th>定価</th><td>{{ job.list_price|yen }}</td></tr>
+  {% if job.discount_rate %}<tr><th>お値引き</th><td>{{ job.discount_rate|pct }}（-{{ (job.list_price - job.quote_amount)|yen }}）</td></tr>{% endif %}
+  <tr><th>御見積金額</th><td>{{ job.quote_amount|yen }}</td></tr>
+</table>
+<p style="font-size:12px">※ 部数・仕様・納期が変わる場合は改めてお見積りいたします。</p>
+{% endblock %}
