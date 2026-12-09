@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>印刷会社の現行業務フロー</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:22px;background:#edf2f6;color:#172d48;font:15px "Yu Gothic",Meiryo,sans-serif}main{margin:auto;max-width:1280px}h1{margin:0 0 6px;font-size:clamp(22px,3vw,34px)}p{margin:0 0 14px}.legend{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}.legend span{border:1px solid #a4afbc;border-radius:5px;padding:4px 9px;background:white}.scroll{overflow:auto;max-height:80vh;border:1px solid #a8b6c7;border-radius:9px;background:white}.canvas{min-width:1140px}.head{display:grid;grid-template-columns:repeat(5,1fr);position:sticky;top:0;z-index:1;background:#203752;color:white;text-align:center;font-weight:bold}.head span{padding:12px;border-right:1px solid #63758b}svg{display:block;width:100%;height:auto}.arrow{fill:none;stroke:#52667f;stroke-width:1.7;marker-end:url(#arrow)}.branch{font-size:11px;font-weight:bold;fill:#243f60;paint-order:stroke;stroke:white;stroke-width:5;stroke-linejoin:round}.node rect,.node polygon{fill:white;stroke:#617994;stroke-width:1.5}.node text{text-anchor:middle;fill:#142641}.node .title{font-weight:bold;font-size:13px}.node .detail{font-size:10.5px}.node .tag{text-anchor:start;font-size:10px;font-weight:bold}.node.excel rect,.legend .excel{fill:#ddf8e9;background:#ddf8e9;stroke:#348263}.node.paper rect,.legend .paper{fill:#fff0d7;background:#fff0d7;stroke:#9d6933}.node.press rect,.legend .press{fill:#ece7ff;background:#ece7ff;stroke:#7256a9}.node.decision polygon,.legend .decision{fill:#fff5c4;background:#fff5c4;stroke:#8d6a29}.node.terminal rect{fill:#203752;stroke:#203752}.node.terminal text{fill:white}
+</style></head><body><main>
+<div class="scroll" tabindex="0" aria-label="担当別の業務フロー"><div class="canvas"><div class="head"><span>顧客</span><span>営業</span><span>制作</span><span>経理</span><span>出荷</span></div>
+<svg viewBox="0 0 1200 3212" role="img" aria-labelledby="svg-title"><title id="svg-title">担当ごとの５列で示した印刷会社の業務フロー</title>
+<defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#52667f"/></marker></defs>
+<rect x="0" y="0" width="240" height="3212" fill="#f9fbfe" stroke="#ced8e5"/><rect x="240" y="0" width="240" height="3212" fill="#edf3fa" stroke="#ced8e5"/><rect x="480" y="0" width="240" height="3212" fill="#f9fbfe" stroke="#ced8e5"/><rect x="720" y="0" width="240" height="3212" fill="#edf3fa" stroke="#ced8e5"/><rect x="960" y="0" width="240" height="3212" fill="#f9fbfe" stroke="#ced8e5"/>
+<path class="arrow" d="M120 92 V116 H360 V140"/>
+<path class="arrow" d="M360 200 V224 H360 V248"/>
+<path class="arrow" d="M360 308 V332 H600 V356"/>
+<path class="arrow" d="M600 416 V440 H600 V456"/>
+<path class="arrow" d="M600 532 V548 H600 V572"/><text class="branch" x="610" y="543" text-anchor="start">はい</text>
+<path class="arrow" d="M519 494 H463"/><text class="branch" x="480" y="485" text-anchor="middle">いいえ</text>
+<path class="arrow" d="M360 524 V548 H120 V564"/>
+<path class="arrow" d="M120 640 V656 H120 V680"/><text class="branch" x="130" y="651" text-anchor="start">いいえ</text>
+<path class="arrow" d="M201 602 H237 V170 H257"/><text class="branch" x="237" y="593" text-anchor="middle">条件変更</text>
+<path class="arrow" d="M600 632 V656 H360 V680"/>
+<path class="arrow" d="M360 740 V764 H360 V780"/>
+<path class="arrow" d="M360 856 V872 H840 V896"/><text class="branch" x="600" y="867" text-anchor="middle">はい</text>
+<path class="arrow" d="M279 818 H339 V1142 H257"/><text class="branch" x="339" y="809" text-anchor="middle">不要</text>
+<path class="arrow" d="M840 956 V980 H840 V996"/>
+<path class="arrow" d="M840 1072 V1088 H360 V1112"/><text class="branch" x="600" y="1083" text-anchor="middle">承認</text>
+<path class="arrow" d="M921 1034 H982 V710 H463"/><text class="branch" x="982" y="1025" text-anchor="middle">差し戻し</text>
+<path class="arrow" d="M360 1172 V1196 H120 V1220"/>
+<path class="arrow" d="M120 1280 V1304 H360 V1320"/>
+<path class="arrow" d="M279 1358 H243 V1574 H257"/><text class="branch" x="243" y="1349" text-anchor="middle">はい</text>
+<path class="arrow" d="M360 1396 V1412 H360 V1436"/><text class="branch" x="370" y="1407" text-anchor="start">変更あり</text>
+<path class="arrow" d="M360 1496 V1520 H360 V1544"/>
+<path class="arrow" d="M360 1604 V1628 H360 V1652"/>
+<path class="arrow" d="M360 1712 V1736 H600 V1760"/>
+<path class="arrow" d="M600 1820 V1844 H600 V1868"/>
+<path class="arrow" d="M600 1928 V1952 H600 V1976"/>
+<path class="arrow" d="M600 2036 V2060 H600 V2076"/>
+<path class="arrow" d="M681 2114 H716 V2330 H703"/><text class="branch" x="716" y="2105" text-anchor="middle">はい</text>
+<path class="arrow" d="M600 2152 V2168 H600 V2184"/><text class="branch" x="610" y="2163" text-anchor="start">不足</text>
+<path class="arrow" d="M681 2222 H740 V1898 H703"/><text class="branch" x="740" y="2213" text-anchor="middle">刷り直し</text>
+<path class="arrow" d="M600 2260 V2276 H360 V2300"/><text class="branch" x="480" y="2271" text-anchor="middle">間に合わない</text>
+<path class="arrow" d="M463 2330 H497"/><text class="branch" x="480" y="2321" text-anchor="middle">分納で合意</text>
+<path class="arrow" d="M600 2360 V2384 H1080 V2408"/>
+<path class="arrow" d="M1080 2468 V2492 H1080 V2516"/>
+<path class="arrow" d="M1080 2576 V2600 H1080 V2624"/>
+<path class="arrow" d="M1080 2576 V2600 H360 V2732"/>
+<path class="arrow" d="M360 2792 V2816 H360 V2832"/>
+<path class="arrow" d="M360 2908 V2924 H360 V2948"/><text class="branch" x="370" y="2919" text-anchor="start">いいえ</text>
+<path class="arrow" d="M441 2870 H497"/><text class="branch" x="480" y="2861" text-anchor="middle">はい</text>
+<path class="arrow" d="M600 2900 V2924 H360 V2948"/>
+<path class="arrow" d="M360 3008 V3032 H120 V3056"/>
+<path class="arrow" d="M1183 2654 H1194 V3140 H120 V3116"/><text class="branch" x="1146" y="2746" text-anchor="middle">印刷物を配送</text>
+<g id="start" class="node terminal"><rect x="17" y="32" width="206" height="60" rx="30"/><text class="title" x="120" y="67">見積依頼をメールで送る</text></g>
+<g id="entry" class="node excel"><rect x="257" y="140" width="206" height="60" rx="8"/><text class="title" x="360" y="167">受付台帳.xlsxに手入力</text><text class="detail" x="360" y="186">商品・部数・用紙・希望納期</text><text class="tag" x="265" y="135">Excel</text></g>
+<g id="ask" class="node task"><rect x="257" y="248" width="206" height="60" rx="8"/><text class="title" x="360" y="283">制作にチャットで納期確認</text></g>
+<g id="schedule" class="node excel"><rect x="497" y="356" width="206" height="60" rx="8"/><text class="title" x="600" y="383">工程表.xlsxで空きを確認</text><text class="detail" x="600" y="402">印刷機・加工・外注の予定</text><text class="tag" x="505" y="351">Excel</text></g>
+<g id="due" class="node decision"><polygon points="600,456 681,494 600,532 519,494"/><text class="title" x="600" y="491">希望納期に</text><text class="title" x="600" y="508">間に合う？</text></g>
+<g id="alt" class="node task"><rect x="257" y="464" width="206" height="60" rx="8"/><text class="title" x="360" y="499">別の納期を顧客に提案</text></g>
+<g id="reply" class="node task"><rect x="497" y="572" width="206" height="60" rx="8"/><text class="title" x="600" y="607">対応できる納期を返信</text></g>
+<g id="accept" class="node decision"><polygon points="120,564 201,602 120,640 39,602"/><text class="title" x="120" y="599">別の納期で</text><text class="title" x="120" y="616">進める？</text></g>
+<g id="price" class="node excel"><rect x="257" y="680" width="206" height="60" rx="8"/><text class="title" x="360" y="707">見積書.xlsxに転記</text><text class="detail" x="360" y="726">単価表.xlsxで金額を計算</text><text class="tag" x="265" y="675">Excel</text></g>
+<g id="stop" class="node terminal"><rect x="17" y="680" width="206" height="60" rx="30"/><text class="title" x="120" y="715">見積終了</text></g>
+<g id="discount" class="node decision"><polygon points="360,780 441,818 360,856 279,818"/><text class="title" x="360" y="815">値引き承認が</text><text class="title" x="360" y="832">必要？</text></g>
+<g id="approval" class="node excel"><rect x="737" y="896" width="206" height="60" rx="8"/><text class="title" x="840" y="923">見積書.xlsxを開いて確認</text><text class="detail" x="840" y="942">承認結果をメールで返信</text><text class="tag" x="745" y="891">Excel</text></g>
+<g id="approved" class="node decision"><polygon points="840,996 921,1034 840,1072 759,1034"/><text class="title" x="840" y="1031">値引きを</text><text class="title" x="840" y="1048">承認？</text></g>
+<g id="quote" class="node task"><rect x="257" y="1112" width="206" height="60" rx="8"/><text class="title" x="360" y="1147">見積書をPDFにして送付</text></g>
+<g id="order" class="node task"><rect x="17" y="1220" width="206" height="60" rx="8"/><text class="title" x="120" y="1255">発注メールと入稿データを送る</text></g>
+<g id="check" class="node decision"><polygon points="360,1320 441,1358 360,1396 279,1358"/><text class="title" x="360" y="1355">部数・仕様・納期は</text><text class="title" x="360" y="1372">見積時と同じ？</text></g>
+<g id="requote" class="node task"><rect x="257" y="1436" width="206" height="60" rx="8"/><text class="title" x="360" y="1463">制作と納期・金額を再確認</text><text class="detail" x="360" y="1482">修正版を提示し顧客の了承を得る</text></g>
+<g id="duplicate" class="node excel"><rect x="257" y="1544" width="206" height="60" rx="8"/><text class="title" x="360" y="1571">受注台帳.xlsxに転記</text><text class="detail" x="360" y="1590">作業指示書.xlsxにも同じ情報を入力</text><text class="tag" x="265" y="1539">Excel</text></g>
+<g id="printsheet" class="node paper"><rect x="257" y="1652" width="206" height="60" rx="8"/><text class="title" x="360" y="1679">作業指示書を紙に印刷</text><text class="detail" x="360" y="1698">制作担当に手渡す</text><text class="tag" x="265" y="1647">紙・手作業</text></g>
+<g id="plan" class="node excel"><rect x="497" y="1760" width="206" height="60" rx="8"/><text class="title" x="600" y="1787">工程表.xlsxに予定を入力</text><text class="detail" x="600" y="1806">紙の作業指示書を参照</text><text class="tag" x="505" y="1755">Excel</text></g>
+<g id="press" class="node press"><rect x="497" y="1868" width="206" height="60" rx="8"/><text class="title" x="600" y="1895">商品を印刷・加工する</text><text class="detail" x="600" y="1914">入稿データと紙の指示書を使用</text><text class="tag" x="505" y="1863">商品印刷</text></g>
+<g id="count" class="node paper"><rect x="497" y="1976" width="206" height="60" rx="8"/><text class="title" x="600" y="2003">良品を数える</text><text class="detail" x="600" y="2022">紙の作業指示書に良品数を手書き</text><text class="tag" x="505" y="1971">紙・手作業</text></g>
+<g id="enough" class="node decision"><polygon points="600,2076 681,2114 600,2152 519,2114"/><text class="title" x="600" y="2111">出荷する部数が</text><text class="title" x="600" y="2128">そろった？</text></g>
+<g id="retry" class="node decision"><polygon points="600,2184 681,2222 600,2260 519,2222"/><text class="title" x="600" y="2219">納期までに</text><text class="title" x="600" y="2236">刷り直せる？</text></g>
+<g id="handoff" class="node paper"><rect x="497" y="2300" width="206" height="60" rx="8"/><text class="title" x="600" y="2327">印刷物と紙の指示書を渡す</text><text class="detail" x="600" y="2346">出荷担当へ引き渡し</text><text class="tag" x="505" y="2295">紙・手作業</text></g>
+<g id="split" class="node task"><rect x="257" y="2300" width="206" height="60" rx="8"/><text class="title" x="360" y="2327">顧客と分納を調整</text><text class="detail" x="360" y="2346">先に届ける部数と残りの納期を合意</text></g>
+<g id="pack" class="node paper"><rect x="977" y="2408" width="206" height="60" rx="8"/><text class="title" x="1080" y="2435">梱包して配送ラベルを印刷</text><text class="detail" x="1080" y="2454">紙の指示書と現物を照合して貼付</text><text class="tag" x="985" y="2403">紙・手作業</text></g>
+<g id="shipping" class="node excel"><rect x="977" y="2516" width="206" height="60" rx="8"/><text class="title" x="1080" y="2543">出荷台帳.xlsxに手入力</text><text class="detail" x="1080" y="2562">出荷日・実出荷数・追跡番号</text><text class="tag" x="985" y="2511">Excel</text></g>
+<g id="dispatch" class="node task"><rect x="977" y="2624" width="206" height="60" rx="8"/><text class="title" x="1080" y="2659">印刷物を配送業者に渡す</text></g>
+<g id="detail" class="node excel"><rect x="257" y="2732" width="206" height="60" rx="8"/><text class="title" x="360" y="2759">顧客指定の納品明細.xlsxに転記</text><text class="detail" x="360" y="2778">受注台帳と出荷台帳を照合</text><text class="tag" x="265" y="2727">Excel</text></g>
+<g id="rest" class="node decision"><polygon points="360,2832 441,2870 360,2908 279,2870"/><text class="title" x="360" y="2867">分納で残数が</text><text class="title" x="360" y="2884">ある？</text></g>
+<g id="balance" class="node excel"><rect x="497" y="2840" width="206" height="60" rx="8"/><text class="title" x="600" y="2867">残数・次回予定日を追記</text><text class="detail" x="600" y="2886">顧客指定の納品明細.xlsx</text><text class="tag" x="505" y="2835">Excel</text></g>
+<g id="send" class="node excel"><rect x="257" y="2948" width="206" height="60" rx="8"/><text class="title" x="360" y="2975">納品明細.xlsxをメール送付</text><text class="detail" x="360" y="2994">指定テンプレートと列順で提出</text><text class="tag" x="265" y="2943">Excel</text></g>
+<g id="done" class="node terminal"><rect x="17" y="3056" width="206" height="60" rx="30"/><text class="title" x="120" y="3091">印刷物とExcel明細を受領</text></g>
+</svg></div></div></main></body></html>
