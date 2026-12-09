@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}印刷業務システム{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="{{ url_for('main.home') }}">印刷業務システム</a>
+  <nav>
+    {% if role == 'customer' %}
+      <a href="{{ url_for('main.customer_home') }}">ご依頼一覧</a>
+      <a href="{{ url_for('main.new_request') }}">見積を依頼する</a>
+    {% elif role %}
+      <a href="{{ url_for('main.inbox') }}">対応待ち</a>
+      <a href="{{ url_for('main.all_jobs') }}">全案件</a>
+      <a href="{{ url_for('main.schedule') }}">工程表</a>
+      <a href="{{ url_for('main.master') }}">単価表・顧客</a>
+    {% endif %}
+  </nav>
+  <span class="who">
+    {% if role %}{{ ROLES[role] }}{% if current_customer %}：{{ current_customer.name }}{% endif %}
+      ・<a href="{{ url_for('main.home') }}" style="color:#d9e6f5">担当を切り替え</a>
+    {% else %}担当を選んでください{% endif %}
+  </span>
+</header>
+<main>
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="flash {{ category }}">{{ message }}</div>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>工程表</h1>
+<p class="muted">受注確定・刷り直しの時点で自動登録されます。数字は予約数量／1日の能力。</p>
+<div class="card" style="overflow:auto">
+<table class="schedule">
+  <tr><th>設備</th>{% for d in days %}<th>{{ d.strftime('%m/%d') }}<br>{{ '月火水木金土日'[d.weekday()] }}</th>{% endfor %}</tr>
+  {% for m in machines %}
+  <tr>
+    <th>{{ m.name }}<br><span class="muted">{{ m.daily_capacity|num }}/日</span></th>
+    {% for d in days %}
+      {% set cell = cells.get((m.id, d.isoformat())) %}
+      {% if cell %}
+        {% set ratio = cell.total / m.daily_capacity %}
+        <td class="{{ 'full' if ratio >= 1 else 'busy' if ratio >= 0.5 else 'some' }}">
+          {{ cell.total|num }}<br>
+          {% for jid in cell.jobs|sort %}<a href="{{ url_for('main.job_detail', job_id=jid) }}">{{ job_no(jid) }}</a> {% endfor %}
+        </td>
+      {% else %}<td class="muted">空き</td>{% endif %}
+    {% endfor %}
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>担当を選んでください</h1>
+<p class="muted">検証用のため認証はありません。担当を選ぶと、その担当の対応待ち案件が表示されます。</p>
+
+<div class="card">
+  <h2>社内</h2>
+  <div class="roles">
+    {% for key in ['sales', 'production', 'accounting', 'shipping'] %}
+    <form method="post" action="{{ url_for('main.set_role') }}">
+      <input type="hidden" name="role" value="{{ key }}">
+      <button>{{ ROLES[key] }}<span class="count">{{ counts[key] }}件</span></button>
+    </form>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>顧客</h2>
+  <div class="roles">
+    {% for c in customers %}
+    <form method="post" action="{{ url_for('main.set_role') }}">
+      <input type="hidden" name="role" value="customer">
+      <input type="hidden" name="customer_id" value="{{ c.id }}">
+      <button class="secondary">{{ c.name }}</button>
+    </form>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
