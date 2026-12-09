@@ -1,0 +1,4 @@
+node_modules/
+
+# Claude Code のサブエージェント作業フォルダ
+.claude/

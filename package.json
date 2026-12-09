@@ -1,0 +1,15 @@
+{
+  "name": "printlink",
+  "private": true,
+  "workspaces": [
+    "backend"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "npm run dev -w backend",
+    "test": "npm test -w backend",
+    "db:reset": "npm run db:reset -w backend"
+  }
+}
