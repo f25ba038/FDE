@@ -22,3 +22,11 @@ services:
         value: console
       - key: STORAGE_DIR
         value: ./storage
+
+  # フロントエンドの画面プロトタイプ（HTML/CSS/JS のみ。データはブラウザ内に保存し、API にはまだつながっていない）
+  - type: web
+    name: printlink-frontend
+    runtime: static
+    branch: main
+    buildCommand: echo "no build"
+    staticPublishPath: ./frontend
