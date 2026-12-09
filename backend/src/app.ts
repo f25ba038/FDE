@@ -5,6 +5,9 @@ import { casesRoutes } from './handlers/cases.js';
 import { scheduleRoutes } from './handlers/schedule.js';
 import { orderRoutes } from './handlers/orders.js';
 import { quoteRoutes } from './handlers/quotes.js';
+import { dashboardRoutes } from './handlers/dashboard.js';
+import { notificationsRoutes } from './handlers/notifications.js';
+import { portalRoutes } from './handlers/portal.js';
 import { registerAuth } from './plugins/auth.js';
 import { registerErrorHandler } from './plugins/errorHandler.js';
 import { registerPrisma } from './plugins/prisma.js';
@@ -33,6 +36,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       await api.register(scheduleRoutes);
       await api.register(quoteRoutes);
       await api.register(orderRoutes);
+      await api.register(dashboardRoutes);
+      await api.register(notificationsRoutes);
+      await api.register(portalRoutes);
     },
     { prefix: '/api/v1' },
   );
