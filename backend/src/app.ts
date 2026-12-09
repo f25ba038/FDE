@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { apiDocsRoutes } from './handlers/apiDocs.js';
 import { authRoutes } from './handlers/auth.js';
 import { casesRoutes } from './handlers/cases.js';
 import { scheduleRoutes } from './handlers/schedule.js';
@@ -29,6 +30,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   registerErrorHandler(app);
   registerPrisma(app, opts.prisma);
   await registerAuth(app, opts.sessionSecret ?? process.env.SESSION_SECRET ?? DEV_SECRET);
+
+  await app.register(apiDocsRoutes);
 
   // TODO: fastify-openapi-glue で openapi.yaml の operationId とハンドラーを結ぶ
   await app.register(
