@@ -12,6 +12,15 @@ import {
   listCases,
   updateCase,
 } from '../services/caseService.js';
+import {
+  MAX_ATTACHMENT_BYTES,
+  listAttachments,
+  readAttachment,
+  uploadAttachment,
+  type UploadedFile,
+} from '../services/attachmentService.js';
+import { AppError } from '../plugins/errorHandler.js';
+import { isMultipart, readMultipart } from '../lib/multipart.js';
 
 const ALL_STAFF = ['SALES', 'PRODUCTION', 'ACCOUNTING', 'SHIPPING', 'ADMIN'] as const;
 
@@ -94,6 +103,12 @@ const CopyRequest = z.object({
   copyLatestQuoteLines: z.boolean().default(true),
 });
 
+const Base64Upload = z.object({
+  fileName: z.string().min(1).max(255),
+  contentBase64: z.string().min(1),
+  contentType: z.string().max(100).optional(),
+});
+
 const CommentRequest = z.object({ message: z.string().min(1).max(2000) });
 
 export async function casesRoutes(app: FastifyInstance): Promise<void> {
@@ -143,7 +158,7 @@ export async function casesRoutes(app: FastifyInstance): Promise<void> {
   app.post('/cases/:caseId/cancel', async (request) => {
     const user = requireRole(request, 'SALES', 'ADMIN');
     const { caseId } = IdParam.parse(request.params);
-    // TODO(出荷担当): 出荷確定がないことの確認（段階1では出荷確定は IN_PRODUCTION→SHIPPED 系の状態遷移で防がれる）
+    // 確定済み出荷があれば 422。作業指示の取消・予約の解放は closeCase の中
     return closeCase(app.prisma, caseId, 'CANCELLED', ReasonRequest.parse(request.body ?? {}), user);
   });
 
@@ -160,5 +175,43 @@ export async function casesRoutes(app: FastifyInstance): Promise<void> {
     const { caseId } = IdParam.parse(request.params);
     const { message } = CommentRequest.parse(request.body ?? {});
     return reply.status(201).send(await createComment(app.prisma, caseId, message, user));
+  });
+
+  // ---- 添付ファイル ----
+  // operationId: listCaseAttachments
+  app.get('/cases/:caseId/attachments', async (request) => {
+    requireRole(request, ...ALL_STAFF);
+    const { caseId } = IdParam.parse(request.params);
+    return listAttachments(app.prisma, caseId);
+  });
+
+  // operationId: uploadCaseAttachment（multipart の file。JSON { fileName, contentBase64, contentType? } も受ける）
+  app.post('/cases/:caseId/attachments', async (request, reply) => {
+    const user = requireRole(request, 'SALES', 'PRODUCTION', 'ADMIN');
+    const { caseId } = IdParam.parse(request.params);
+    let file: UploadedFile | null = null;
+    if (isMultipart(request)) {
+      // @fastify/multipart（app.ts で register）で受ける
+      file = (await readMultipart(request, { maxBytes: MAX_ATTACHMENT_BYTES })).file;
+    } else if (request.body && typeof request.body === 'object') {
+      const b = Base64Upload.parse(request.body);
+      file = { fileName: b.fileName, contentType: b.contentType ?? null, content: Buffer.from(b.contentBase64, 'base64') };
+    }
+    if (!file) throw new AppError('VALIDATION_ERROR', undefined, [{ field: 'file', message: 'ファイルを選んでください。' }]);
+    return reply.status(201).send(await uploadAttachment(app.prisma, caseId, file, user));
+  });
+
+  // operationId: downloadAttachment
+  app.get('/attachments/:attachmentId/file', async (request, reply) => {
+    requireRole(request, ...ALL_STAFF);
+    const { attachmentId } = z.object({ attachmentId: z.coerce.number().int().positive() }).parse(request.params);
+    const { attachment, content } = await readAttachment(app.prisma, attachmentId);
+    return reply
+      .header('content-type', 'application/octet-stream')
+      .header(
+        'content-disposition',
+        `attachment; filename="file"; filename*=UTF-8''${encodeURIComponent(attachment.fileName)}`,
+      )
+      .send(content);
   });
 }

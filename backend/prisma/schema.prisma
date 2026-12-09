@@ -1,4 +1,4 @@
-// PrintLink — 段階1のテーブル（docs/design/04_データベース設計.md と一致させる）
+// PrintLink — 段階1〜3のテーブル（docs/design/04_データベース設計.md と一致させる）
 // 区分値は SQLite で enum が使えないため String（アプリ側で検証）。
 // 日付だけの項目は String（YYYY-MM-DD）、日時は DateTime。
 
@@ -27,8 +27,9 @@ model User {
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  customer Customer? @relation("CustomerUsers", fields: [customerId], references: [id])
-  sessions Session[]
+  customer      Customer?      @relation("CustomerUsers", fields: [customerId], references: [id])
+  sessions      Session[]
+  notifications Notification[]
 
   @@map("users")
 }
@@ -72,9 +73,14 @@ model Customer {
   createdBy            Int?     @map("created_by")
   updatedBy            Int?     @map("updated_by")
 
-  users             User[]            @relation("CustomerUsers")
-  deliveryAddresses DeliveryAddress[]
-  cases             Case[]
+  deliveryNoteFormat DeliveryNoteFormat? @relation(fields: [deliveryNoteFormatId], references: [id])
+  users              User[]              @relation("CustomerUsers")
+  deliveryAddresses  DeliveryAddress[]
+  cases              Case[]
+  sales              Sale[]
+  invoices           Invoice[]
+  payments           Payment[]
+  journalLines       JournalLine[]
 
   @@map("customers")
 }
@@ -93,9 +99,10 @@ model DeliveryAddress {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  customer Customer @relation(fields: [customerId], references: [id])
-  cases    Case[]
-  orders   Order[]
+  customer  Customer   @relation(fields: [customerId], references: [id])
+  cases     Case[]
+  orders    Order[]
+  shipments Shipment[]
 
   @@map("delivery_addresses")
 }
@@ -133,6 +140,7 @@ model Item {
   casesAsPaper    Case[]           @relation("CasePaper")
   caseProcessings CaseProcessing[]
   quoteLines      QuoteLine[]
+  costEntries     CostEntry[]
 
   @@map("items")
 }
@@ -167,6 +175,71 @@ model Equipment {
   reservations ScheduleReservation[]
 
   @@map("equipments")
+}
+
+model Carrier {
+  id                  Int      @id @default(autoincrement())
+  code                String   @unique
+  name                String
+  trackingUrlTemplate String?  @map("tracking_url_template")
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  shipments Shipment[]
+
+  @@map("carriers")
+}
+
+model ChecklistItem {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  sortOrder   Int      @default(0) @map("sort_order")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  results PreflightCheckResult[]
+
+  @@map("checklist_items")
+}
+
+model DeliveryNoteFormat {
+  id             Int      @id @default(autoincrement())
+  name           String
+  templatePath   String   @map("template_path")
+  headerCells    String   @map("header_cells") // JSON
+  detailStartRow Int      @map("detail_start_row")
+  columnMap      String   @map("column_map") // JSON
+  isDefault      Boolean  @default(false) @map("is_default")
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  createdBy      Int?     @map("created_by")
+  updatedBy      Int?     @map("updated_by")
+
+  customers     Customer[]
+  deliveryNotes DeliveryNote[]
+
+  @@map("delivery_note_formats")
+}
+
+model Account {
+  id         Int      @id @default(autoincrement())
+  code       String   @unique
+  name       String
+  category   String
+  normalSide String   @map("normal_side")
+  yayoiName  String?  @map("yayoi_name")
+  isSystem   Boolean  @default(false) @map("is_system")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  journalLines JournalLine[]
+
+  @@map("accounts")
 }
 
 model Holiday {
@@ -251,13 +324,17 @@ model Case {
   copiedFrom      Case?            @relation("CaseCopy", fields: [copiedFromCaseId], references: [id])
   copies          Case[]           @relation("CaseCopy")
 
-  processings       CaseProcessing[]
-  activities        CaseActivity[]
-  attachments       Attachment[]
-  dueDateInquiries  DueDateInquiry[]
-  reservations      ScheduleReservation[]
-  quotes            Quote[]
-  order             Order?
+  processings      CaseProcessing[]
+  activities       CaseActivity[]
+  attachments      Attachment[]
+  dueDateInquiries DueDateInquiry[]
+  reservations     ScheduleReservation[]
+  quotes           Quote[]
+  order            Order?
+  sales            Sale[]
+  costEntries      CostEntry[]
+  journalLines     JournalLine[]
+  notifications    Notification[]
 
   @@map("cases")
 }
@@ -330,7 +407,7 @@ model DueDateInquiry {
 model ScheduleReservation {
   id             Int       @id @default(autoincrement())
   caseId         Int       @map("case_id")
-  workOrderId    Int?      @map("work_order_id") // 段階2で FK を張る
+  workOrderId    Int?      @map("work_order_id")
   equipmentId    Int       @map("equipment_id")
   processType    String    @map("process_type")
   purpose        String    @default("NORMAL")
@@ -347,8 +424,10 @@ model ScheduleReservation {
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  case      Case      @relation(fields: [caseId], references: [id])
-  equipment Equipment @relation(fields: [equipmentId], references: [id])
+  case              Case               @relation(fields: [caseId], references: [id])
+  equipment         Equipment          @relation(fields: [equipmentId], references: [id])
+  workOrder         WorkOrder?         @relation(fields: [workOrderId], references: [id])
+  productionResults ProductionResult[]
 
   @@index([equipmentId, plannedStart])
   @@map("schedule_reservations")
@@ -378,13 +457,14 @@ model Quote {
   issuedBy        Int       @map("issued_by")
   sentAt          DateTime? @map("sent_at")
   acceptedAt      DateTime? @map("accepted_at")
-  documentId      Int?      @map("document_id") // 段階2で documents への FK を張る
+  documentId      Int?      @map("document_id")
   note            String?
   version         Int       @default(1)
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
   case             Case              @relation(fields: [caseId], references: [id])
+  document         Document?         @relation(fields: [documentId], references: [id])
   lines            QuoteLine[]
   approvalRequests ApprovalRequest[]
   orders           Order[]
@@ -459,5 +539,468 @@ model Order {
   quote           Quote           @relation(fields: [quoteId], references: [id])
   deliveryAddress DeliveryAddress @relation(fields: [deliveryAddressId], references: [id])
 
+  preflightChecks PreflightCheck[]
+  workOrders      WorkOrder[]
+  splitAgreements SplitAgreement[]
+  shipments       Shipment[]
+  sales           Sale[]
+  costEntries     CostEntry[]
+
   @@map("orders")
+}
+
+// ---------- 3.4 製造・出荷（段階2） ----------
+// checked_by / recorded_by などユーザーを指す列は User へのリレーションを張らず ID だけ持つ（User の逆リレーションが膨らむため）。
+
+model PreflightCheck {
+  id           Int      @id @default(autoincrement())
+  orderId      Int      @map("order_id")
+  dataFileName String   @map("data_file_name")
+  attemptNo    Int      @map("attempt_no")
+  result       String
+  checkedBy    Int      @map("checked_by")
+  checkedAt    DateTime @map("checked_at")
+  note         String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  order   Order                  @relation(fields: [orderId], references: [id])
+  results PreflightCheckResult[]
+
+  @@map("preflight_checks")
+}
+
+model PreflightCheckResult {
+  id               Int      @id @default(autoincrement())
+  preflightCheckId Int      @map("preflight_check_id")
+  checklistItemId  Int      @map("checklist_item_id")
+  result           String
+  comment          String?
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  preflightCheck PreflightCheck @relation(fields: [preflightCheckId], references: [id], onDelete: Cascade)
+  checklistItem  ChecklistItem  @relation(fields: [checklistItemId], references: [id])
+
+  @@map("preflight_check_results")
+}
+
+model WorkOrder {
+  id                    Int      @id @default(autoincrement())
+  workOrderNo           String   @unique @map("work_order_no")
+  orderId               Int      @map("order_id")
+  kind                  String   @default("NORMAL")
+  status                String
+  issueDate             String   @map("issue_date")
+  instructedQuantity    Int      @map("instructed_quantity")
+  productionUserId      Int?     @map("production_user_id")
+  processingInstruction String?  @map("processing_instruction")
+  handoverDate          String?  @map("handover_date")
+  shortageAction        String?  @map("shortage_action")
+  splitInstruction      String?  @map("split_instruction")
+  note                  String?
+  version               Int      @default(1)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+  createdBy             Int?     @map("created_by")
+  updatedBy             Int?     @map("updated_by")
+
+  order             Order                 @relation(fields: [orderId], references: [id])
+  reservations      ScheduleReservation[]
+  productionResults ProductionResult[]
+
+  @@map("work_orders")
+}
+
+model ProductionResult {
+  id             Int      @id @default(autoincrement())
+  workOrderId    Int      @map("work_order_id")
+  reservationId  Int?     @map("reservation_id")
+  recordedAt     DateTime @map("recorded_at")
+  recordedBy     Int      @map("recorded_by")
+  goodQuantity   Int      @map("good_quantity")
+  defectQuantity Int      @map("defect_quantity")
+  note           String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  workOrder   WorkOrder            @relation(fields: [workOrderId], references: [id])
+  reservation ScheduleReservation? @relation(fields: [reservationId], references: [id])
+
+  @@map("production_results")
+}
+
+model SplitAgreement {
+  id               Int      @id @default(autoincrement())
+  orderId          Int      @map("order_id")
+  agreedAt         DateTime @map("agreed_at")
+  firstQuantity    Int?     @map("first_quantity")
+  remainingDueDate String?  @map("remaining_due_date")
+  note             String?
+  agreedBy         Int?     @map("agreed_by")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@map("split_agreements")
+}
+
+model Shipment {
+  id                Int       @id @default(autoincrement())
+  shipmentNo        String    @unique @map("shipment_no")
+  orderId           Int       @map("order_id")
+  splitNo           Int       @map("split_no")
+  status            String
+  shipmentDate      String    @map("shipment_date")
+  quantity          Int
+  deliveryAddressId Int       @map("delivery_address_id")
+  carrierId         Int?      @map("carrier_id")
+  trackingNo        String?   @map("tracking_no")
+  nextScheduledDate String?   @map("next_scheduled_date")
+  shippedBy         Int?      @map("shipped_by")
+  confirmedAt       DateTime? @map("confirmed_at")
+  cancelledReason   String?   @map("cancelled_reason")
+  note              String?
+  version           Int       @default(1)
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  createdBy         Int?      @map("created_by")
+  updatedBy         Int?      @map("updated_by")
+
+  order           Order           @relation(fields: [orderId], references: [id])
+  deliveryAddress DeliveryAddress @relation(fields: [deliveryAddressId], references: [id])
+  carrier         Carrier?        @relation(fields: [carrierId], references: [id])
+  deliveryNotes   DeliveryNote[]
+  sale            Sale?
+
+  @@map("shipments")
+}
+
+model DeliveryNote {
+  id                Int       @id @default(autoincrement())
+  shipmentId        Int       @map("shipment_id")
+  formatId          Int       @map("format_id")
+  documentId        Int       @map("document_id")
+  orderedQuantity   Int       @map("ordered_quantity")
+  thisQuantity      Int       @map("this_quantity")
+  previousTotal     Int       @map("previous_total")
+  remainingQuantity Int       @map("remaining_quantity")
+  sentAt            DateTime? @map("sent_at")
+  sentBy            Int?      @map("sent_by")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  shipment Shipment           @relation(fields: [shipmentId], references: [id])
+  format   DeliveryNoteFormat @relation(fields: [formatId], references: [id])
+  document Document           @relation(fields: [documentId], references: [id])
+
+  @@map("delivery_notes")
+}
+
+model Document {
+  id          Int      @id @default(autoincrement())
+  docType     String   @map("doc_type")
+  fileName    String   @map("file_name")
+  storedPath  String   @map("stored_path") // STORAGE_DIR からの相対パス
+  sha256      String
+  generatedBy Int?     @map("generated_by")
+  generatedAt DateTime @default(now()) @map("generated_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  quotes                  Quote[]
+  deliveryNotes           DeliveryNote[]
+  invoices                Invoice[]
+  notificationAttachments NotificationAttachment[]
+
+  @@map("documents")
+}
+
+// ---------- 3.5 請求・入金・原価・会計（段階3） ----------
+
+model Sale {
+  id             Int      @id @default(autoincrement())
+  shipmentId     Int      @unique @map("shipment_id")
+  orderId        Int      @map("order_id")
+  caseId         Int      @map("case_id")
+  customerId     Int      @map("customer_id")
+  salesDate      String   @map("sales_date")
+  description    String
+  quantity       Int
+  amount         Int
+  taxRate        Int      @map("tax_rate")
+  taxAmount      Int      @map("tax_amount")
+  status         String   @default("ACTIVE")
+  journalEntryId Int?     @map("journal_entry_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  shipment     Shipment      @relation(fields: [shipmentId], references: [id])
+  order        Order         @relation(fields: [orderId], references: [id])
+  case         Case          @relation(fields: [caseId], references: [id])
+  customer     Customer      @relation(fields: [customerId], references: [id])
+  journalEntry JournalEntry? @relation(fields: [journalEntryId], references: [id])
+  invoiceLines InvoiceLine[]
+
+  @@map("sales")
+}
+
+model Invoice {
+  id                       Int       @id @default(autoincrement())
+  invoiceNo                String?   @unique @map("invoice_no")
+  customerId               Int       @map("customer_id")
+  billingType              String    @map("billing_type")
+  periodFrom               String?   @map("period_from")
+  periodTo                 String?   @map("period_to")
+  issueDate                String    @map("issue_date")
+  dueDate                  String    @map("due_date")
+  status                   String
+  customerName             String    @map("customer_name")
+  registrationNo           String    @map("registration_no")
+  subtotal                 Int
+  taxAmount                Int       @map("tax_amount")
+  totalAmount              Int       @map("total_amount")
+  paidAmount               Int       @default(0) @map("paid_amount")
+  issuedAt                 DateTime? @map("issued_at")
+  sentAt                   DateTime? @map("sent_at")
+  cancelledReason          String?   @map("cancelled_reason")
+  adjustmentJournalEntryId Int?      @map("adjustment_journal_entry_id")
+  documentId               Int?      @map("document_id")
+  note                     String?
+  version                  Int       @default(1)
+  createdAt                DateTime  @default(now()) @map("created_at")
+  updatedAt                DateTime  @updatedAt @map("updated_at")
+  createdBy                Int?      @map("created_by")
+  updatedBy                Int?      @map("updated_by")
+
+  customer               Customer            @relation(fields: [customerId], references: [id])
+  adjustmentJournalEntry JournalEntry?       @relation(fields: [adjustmentJournalEntryId], references: [id])
+  document               Document?           @relation(fields: [documentId], references: [id])
+  lines                  InvoiceLine[]
+  taxSummaries           InvoiceTaxSummary[]
+  allocations            PaymentAllocation[]
+
+  @@map("invoices")
+}
+
+model InvoiceLine {
+  id              Int      @id @default(autoincrement())
+  invoiceId       Int      @map("invoice_id")
+  saleId          Int      @map("sale_id")
+  lineNo          Int      @map("line_no")
+  transactionDate String   @map("transaction_date")
+  description     String
+  quantity        Int
+  unit            String
+  amount          Int
+  taxRate         Int      @map("tax_rate")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  sale    Sale    @relation(fields: [saleId], references: [id])
+
+  @@map("invoice_lines")
+}
+
+model InvoiceTaxSummary {
+  id            Int      @id @default(autoincrement())
+  invoiceId     Int      @map("invoice_id")
+  taxRate       Int      @map("tax_rate")
+  taxableAmount Int      @map("taxable_amount")
+  taxAmount     Int      @map("tax_amount")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@map("invoice_tax_summaries")
+}
+
+model Payment {
+  id              Int      @id @default(autoincrement())
+  paymentNo       String   @unique @map("payment_no")
+  customerId      Int      @map("customer_id")
+  receivedDate    String   @map("received_date")
+  amount          Int
+  feeAmount       Int      @default(0) @map("fee_amount")
+  method          String
+  payerName       String?  @map("payer_name")
+  allocatedAmount Int      @default(0) @map("allocated_amount")
+  status          String   @default("ACTIVE")
+  journalEntryId  Int?     @map("journal_entry_id")
+  note            String?
+  version         Int      @default(1)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  createdBy       Int?     @map("created_by")
+  updatedBy       Int?     @map("updated_by")
+
+  customer     Customer            @relation(fields: [customerId], references: [id])
+  journalEntry JournalEntry?       @relation(fields: [journalEntryId], references: [id])
+  allocations  PaymentAllocation[]
+
+  @@map("payments")
+}
+
+model PaymentAllocation {
+  id          Int      @id @default(autoincrement())
+  paymentId   Int      @map("payment_id")
+  invoiceId   Int      @map("invoice_id")
+  amount      Int
+  allocatedAt DateTime @default(now()) @map("allocated_at")
+  allocatedBy Int?     @map("allocated_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@map("payment_allocations")
+}
+
+model CostEntry {
+  id             Int      @id @default(autoincrement())
+  caseId         Int      @map("case_id")
+  orderId        Int?     @map("order_id")
+  costDate       String   @map("cost_date")
+  costType       String   @map("cost_type")
+  kind           String
+  itemId         Int?     @map("item_id")
+  description    String
+  quantity       Int?
+  unitCost       Int?     @map("unit_cost")
+  amount         Int
+  taxRate        Int      @map("tax_rate")
+  journalEntryId Int?     @map("journal_entry_id")
+  note           String?
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  createdBy      Int?     @map("created_by")
+  updatedBy      Int?     @map("updated_by")
+
+  case         Case          @relation(fields: [caseId], references: [id])
+  order        Order?        @relation(fields: [orderId], references: [id])
+  item         Item?         @relation(fields: [itemId], references: [id])
+  journalEntry JournalEntry? @relation(fields: [journalEntryId], references: [id])
+
+  @@map("cost_entries")
+}
+
+model JournalEntry {
+  id           Int      @id @default(autoincrement())
+  journalNo    String   @unique @map("journal_no")
+  entryDate    String   @map("entry_date")
+  period       String
+  sourceType   String   @map("source_type")
+  sourceId     Int?     @map("source_id")
+  description  String
+  reversalOfId Int?     @map("reversal_of_id")
+  createdBy    Int?     @map("created_by")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  reversalOf       JournalEntry?  @relation("JournalReversal", fields: [reversalOfId], references: [id])
+  reversals        JournalEntry[] @relation("JournalReversal")
+  lines            JournalLine[]
+  sales            Sale[]
+  adjustedInvoices Invoice[]
+  payments         Payment[]
+  costEntries      CostEntry[]
+
+  @@index([period])
+  @@index([sourceType, sourceId])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id             Int      @id @default(autoincrement())
+  journalEntryId Int      @map("journal_entry_id")
+  lineNo         Int      @map("line_no")
+  side           String
+  accountId      Int      @map("account_id")
+  amount         Int
+  taxCategory    String?  @map("tax_category")
+  customerId     Int?     @map("customer_id")
+  caseId         Int?     @map("case_id")
+  description    String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id])
+  account      Account      @relation(fields: [accountId], references: [id])
+  customer     Customer?    @relation(fields: [customerId], references: [id])
+  case         Case?        @relation(fields: [caseId], references: [id])
+
+  @@map("journal_lines")
+}
+
+model AccountingPeriod {
+  period       String    @id
+  status       String    @default("OPEN")
+  closedBy     Int?      @map("closed_by")
+  closedAt     DateTime? @map("closed_at")
+  reopenReason String?   @map("reopen_reason") // 直近の締め解除の理由
+  reopenedBy   Int?      @map("reopened_by")
+  reopenedAt   DateTime? @map("reopened_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@map("accounting_periods")
+}
+
+// ---------- 3.6 共通 ----------
+
+model Notification {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  eventType   String    @map("event_type")
+  title       String
+  body        String?
+  linkPath    String?   @map("link_path")
+  caseId      Int?      @map("case_id")
+  readAt      DateTime? @map("read_at")
+  emailStatus String    @default("NONE") @map("email_status")
+  emailedAt   DateTime? @map("emailed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user        User                     @relation(fields: [userId], references: [id])
+  case        Case?                    @relation(fields: [caseId], references: [id])
+  attachments NotificationAttachment[]
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+/// 通知メールの添付ファイル（帳票）。1通知に複数可
+model NotificationAttachment {
+  id             Int      @id @default(autoincrement())
+  notificationId Int      @map("notification_id")
+  documentId     Int      @map("document_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  document     Document     @relation(fields: [documentId], references: [id])
+
+  @@unique([notificationId, documentId])
+  @@map("notification_attachments")
+}
+
+model DataImport {
+  id          Int      @id @default(autoincrement())
+  importType  String   @map("import_type")
+  fileName    String   @map("file_name")
+  status      String
+  totalRows   Int      @default(0) @map("total_rows")
+  successRows Int      @default(0) @map("success_rows")
+  errorRows   Int      @default(0) @map("error_rows")
+  errors      String? // JSON
+  importedBy  Int?     @map("imported_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("data_imports")
 }

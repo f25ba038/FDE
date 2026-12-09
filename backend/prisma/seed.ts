@@ -9,7 +9,14 @@ export async function seed(prisma: PrismaClient): Promise<void> {
   await prisma.companySetting.upsert({
     where: { id: 1 },
     update: {},
-    create: { id: 1, companyName: '株式会社サンプル印刷', defaultQuoteValidDays: 30, defaultTaxRate: 10 },
+    create: {
+      id: 1,
+      companyName: '株式会社サンプル印刷',
+      invoiceRegistrationNo: 'T1234567890123', // ダミーの登録番号
+      bankAccountText: 'サンプル銀行 本店営業部 普通 1234567 カ）サンプルインサツ',
+      defaultQuoteValidDays: 30,
+      defaultTaxRate: 10,
+    },
   });
 
   const customer = await prisma.customer.upsert({
@@ -23,6 +30,12 @@ export async function seed(prisma: PrismaClient): Promise<void> {
       contactName: '購買 花子',
     },
   });
+  // シードで C00001 を使ったので、顧客コードの採番を 1 から進める
+  await prisma.numberSequence.upsert({
+    where: { sequenceKey_period: { sequenceKey: 'CUSTOMER', period: '-' } },
+    update: {},
+    create: { sequenceKey: 'CUSTOMER', period: '-', lastValue: 1 },
+  });
   const existingAddress = await prisma.deliveryAddress.findFirst({ where: { customerId: customer.id } });
   if (!existingAddress) {
     await prisma.deliveryAddress.create({
@@ -34,7 +47,7 @@ export async function seed(prisma: PrismaClient): Promise<void> {
     { email: 'admin@example.com', name: '管理 一郎', role: 'ADMIN', canApproveDiscount: true },
     { email: 'sales@example.com', name: '営業 太郎', role: 'SALES', canApproveDiscount: false },
     { email: 'production@example.com', name: '制作 次郎', role: 'PRODUCTION', canApproveDiscount: false },
-    { email: 'accounting@example.com', name: '経理 三郎', role: 'ACCOUNTING', canApproveDiscount: false },
+    { email: 'accounting@example.com', name: '経理 三郎', role: 'ACCOUNTING', canApproveDiscount: true },
     { email: 'shipping@example.com', name: '出荷 四郎', role: 'SHIPPING', canApproveDiscount: false },
     { email: 'customer@example.com', name: '購買 花子', role: 'CUSTOMER', canApproveDiscount: false, customerId: customer.id },
   ];
@@ -78,6 +91,86 @@ export async function seed(prisma: PrismaClient): Promise<void> {
   ];
   for (const [i, e] of equipments.entries()) {
     await prisma.equipment.upsert({ where: { code: e.code }, update: {}, create: { ...e, sortOrder: i + 1 } });
+  }
+
+  // 配送業者（段階2）
+  const carriers = [
+    { code: 'YAMATO', name: 'ヤマト運輸', trackingUrlTemplate: 'https://toi.kuronekoyamato.co.jp/cgi-bin/tneko?number01={trackingNo}' },
+    { code: 'SAGAWA', name: '佐川急便', trackingUrlTemplate: 'https://k2k.sagawa-exp.co.jp/p/web/okurijosearch.do?okurijoNo={trackingNo}' },
+    { code: 'JP_POST', name: '日本郵便', trackingUrlTemplate: 'https://trackings.post.japanpost.jp/services/srv/search/?requestNo1={trackingNo}' },
+    { code: 'OWN', name: '自社便', trackingUrlTemplate: null },
+  ];
+  for (const c of carriers) {
+    await prisma.carrier.upsert({ where: { code: c.code }, update: {}, create: c });
+  }
+
+  // 入稿データ確認項目（段階2）
+  if ((await prisma.checklistItem.count()) === 0) {
+    const checklist = [
+      ['文字化け', 'PDF を開き、全ページで文字化け・欠けがないか'],
+      ['ずれ', '面付け・トンボに対して絵柄がずれていないか'],
+      ['塗り足し（3mm）', '仕上がり線の外側に 3mm の塗り足しがあるか'],
+      ['解像度（350dpi 以上）', '配置画像の実効解像度が 350dpi 以上か'],
+      ['フォントのアウトライン化', 'フォントがアウトライン化または埋め込みされているか'],
+      ['カラーモード（CMYK）', 'RGB が残っていないか'],
+      ['仕上がりサイズ', '受注の仕上がりサイズと一致するか'],
+      ['ページ数', '受注のページ数と一致するか'],
+    ];
+    await prisma.checklistItem.createMany({
+      data: checklist.map(([name, description], i) => ({ name: name!, description, sortOrder: i + 1 })),
+    });
+  }
+
+  // 納品明細の書式（標準。07_帳票設計.md §4）
+  if ((await prisma.deliveryNoteFormat.count()) === 0) {
+    await prisma.deliveryNoteFormat.create({
+      data: {
+        name: '標準',
+        templatePath: 'standard.xlsx',
+        headerCells: JSON.stringify({ customerName: 'B2', issuerName: 'E2' }),
+        detailStartRow: 5,
+        columnMap: JSON.stringify({
+          orderNo: 'A',
+          productName: 'B',
+          spec: 'C',
+          orderedQuantity: 'D',
+          thisQuantity: 'E',
+          previousTotal: 'F',
+          remainingQuantity: 'G',
+          shipmentDate: 'H',
+          nextScheduledDate: 'I',
+          note: 'J',
+        }),
+        isDefault: true,
+      },
+    });
+  }
+
+  // 勘定科目（08_会計設計.md §3）
+  const accounts: [string, string, string, string][] = [
+    ['1110', '現金', 'ASSET', 'DEBIT'],
+    ['1120', '普通預金', 'ASSET', 'DEBIT'],
+    ['1130', '売掛金', 'ASSET', 'DEBIT'],
+    ['1150', '仮払消費税', 'ASSET', 'DEBIT'],
+    ['2110', '買掛金', 'LIABILITY', 'CREDIT'],
+    ['2130', '前受金', 'LIABILITY', 'CREDIT'],
+    ['2150', '仮受消費税', 'LIABILITY', 'CREDIT'],
+    ['4110', '売上高', 'REVENUE', 'CREDIT'],
+    ['5110', '材料費', 'EXPENSE', 'DEBIT'],
+    ['5120', '外注加工費', 'EXPENSE', 'DEBIT'],
+    ['5130', '製版費', 'EXPENSE', 'DEBIT'],
+    ['5140', '荷造運賃', 'EXPENSE', 'DEBIT'],
+    ['5190', 'その他原価', 'EXPENSE', 'DEBIT'],
+    ['6110', '支払手数料', 'EXPENSE', 'DEBIT'],
+    ['7110', '雑収入', 'REVENUE', 'CREDIT'],
+    ['7120', '雑損失', 'EXPENSE', 'DEBIT'],
+  ];
+  for (const [code, name, category, normalSide] of accounts) {
+    await prisma.account.upsert({
+      where: { code },
+      update: {},
+      create: { code, name, category, normalSide, isSystem: true },
+    });
   }
 }
 
