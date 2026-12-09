@@ -7,6 +7,8 @@ import { confirmReservation, type Reservation } from '../domain/schedule.js';
 import { AppError } from '../plugins/errorHandler.js';
 import { nextNumber } from './numberingService.js';
 import { displayNo } from './quoteService.js';
+import { addActivity } from './caseService.js';
+import { notify } from './notificationService.js';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type Actor = Pick<User, 'id' | 'role'>;
@@ -161,6 +163,18 @@ export async function createOrder(prisma: PrismaClient, input: OrderCreateInput,
         updatedBy: user.id,
       },
     });
+    await addActivity(tx, c.id, 'ORDER_CONFIRMED', `受注 ${orderNo} を登録しました（見積 ${displayNo(quote)}、確定納期 ${input.confirmedDueDate}）`, user.id, {
+      orderId: order.id,
+      quoteId: quote.id,
+    });
+    await notify(tx, {
+      event: 'ORDER_CONFIRMED',
+      roles: ['PRODUCTION'],
+      customerId: c.customerId,
+      caseId: c.id,
+      title: `受注が確定しました（${orderNo}）`,
+      body: `${c.title} / ${c.quantity}部 / 確定納期 ${input.confirmedDueDate}`,
+    });
     return order.id;
   });
   return getOrder(prisma, id);
@@ -185,6 +199,7 @@ export async function updateOrder(prisma: PrismaClient, orderId: number, input: 
       },
     });
     if (r.count === 0) throw new AppError('CONFLICT');
+    await addActivity(tx, o.caseId, 'ORDER_UPDATED', `受注 ${o.orderNo} を更新しました`, user.id, { orderId });
   });
   return getOrder(prisma, orderId);
 }

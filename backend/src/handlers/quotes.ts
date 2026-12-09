@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { QUOTE_STATUSES } from '../domain/caseStatus.js';
 import { requireRole, requireUser } from '../plugins/auth.js';
@@ -74,6 +74,14 @@ function requireApprover(request: Parameters<typeof requireUser>[0]) {
   return user;
 }
 
+/** PDF を返す（ファイル名は日本語なので RFC 5987 形式） */
+export function sendPdf(reply: FastifyReply, fileName: string, content: Buffer) {
+  return reply
+    .header('content-type', 'application/pdf')
+    .header('content-disposition', `inline; filename="quote.pdf"; filename*=UTF-8''${encodeURIComponent(fileName)}`)
+    .send(content);
+}
+
 export async function quoteRoutes(app: FastifyInstance): Promise<void> {
   // operationId: calculateQuote
   app.post('/quotes/calculate', async (request) => {
@@ -145,10 +153,11 @@ export async function quoteRoutes(app: FastifyInstance): Promise<void> {
     return svc.sendQuote(app.prisma, quoteIdOf(request.params), version, user);
   });
 
-  // operationId: getQuotePdf（TODO: PDF 生成は未実装）
+  // operationId: getQuotePdf（送付済みは保存したファイル、下書きはプレビュー）
   app.get('/quotes/:quoteId/pdf', async (request, reply) => {
     requireRole(request, ...READ_ROLES);
-    return reply.status(501).send({ code: 'INTERNAL_ERROR', message: '見積書 PDF は未実装です。', details: [] });
+    const { fileName, content } = await svc.getQuotePdf(app.prisma, quoteIdOf(request.params));
+    return sendPdf(reply, fileName, content);
   });
 
   // operationId: listApprovals

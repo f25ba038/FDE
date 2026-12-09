@@ -3,6 +3,7 @@ import { assertTransition, type CaseStatus, type Role } from '../domain/caseStat
 import { releaseReservation, type ReservationStatus } from '../domain/schedule.js';
 import { AppError } from '../plugins/errorHandler.js';
 import { nextNumber } from './numberingService.js';
+import { notify } from './notificationService.js';
 import { insertReservation, reservationInclude, toReservation, type SlotInput } from './scheduleService.js';
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -567,6 +568,14 @@ export async function createInquiry(
     await addActivity(tx, caseId, 'DUE_DATE_INQUIRY', `納期確認を依頼しました（希望納期 ${input.requestedDueDate}）`, actor.id, {
       inquiryId: i.id,
     });
+    await notify(tx, {
+      event: 'DUE_DATE_INQUIRY_REQUESTED',
+      roles: ['PRODUCTION'],
+      caseId,
+      title: `納期確認の依頼があります（${c.caseNo}）`,
+      body: `希望納期 ${input.requestedDueDate}${input.message ? ` / ${input.message}` : ''}`,
+      linkPath: '/due-date-inquiries',
+    });
     return i.id;
   });
   return inquiryDto(prisma, id);
@@ -633,6 +642,16 @@ export async function answerInquiry(
       actor.id,
       { inquiryId, reservationIds: ids },
     );
+    await notify(tx, {
+      event: 'DUE_DATE_ANSWERED',
+      userIds: [inq.requestedBy],
+      caseId: inq.caseId,
+      title: `納期回答がありました（${inq.case.caseNo}）`,
+      body:
+        input.answer === 'AVAILABLE'
+          ? `希望納期 ${input.answeredDueDate} で対応できます。`
+          : `別納期 ${input.answeredDueDate} を提案します。${input.answerMessage ?? ''}`,
+    });
   });
   return inquiryDto(prisma, inquiryId);
 }

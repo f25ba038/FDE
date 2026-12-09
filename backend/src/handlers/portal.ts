@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { requireRole } from '../plugins/auth.js';
 import { AppError } from '../plugins/errorHandler.js';
 import * as portal from '../services/portalService.js';
+import { getQuotePdf } from '../services/quoteService.js';
+import { sendPdf } from './quotes.js';
 
 const DateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日付は YYYY-MM-DD で入力してください。');
 const IdParam = (name: string) => z.object({ [name]: z.coerce.number().int().positive() });
@@ -89,5 +91,11 @@ export async function portalRoutes(app: FastifyInstance): Promise<void> {
     return portal.acceptQuote(app.prisma, user, quoteId, body);
   });
 
-  // TODO: getPortalQuotePdf（/portal/quotes/{quoteId}/pdf）は帳票（pdfmake）担当の実装後に追加する
+  // operationId: getPortalQuotePdf（自社の送付済み以降の見積だけ）
+  app.get('/portal/quotes/:quoteId/pdf', async (request, reply) => {
+    const user = requireCustomer(request);
+    const { quoteId } = IdParam('quoteId').parse(request.params) as { quoteId: number };
+    const { fileName, content } = await getQuotePdf(app.prisma, quoteId, { customerId: user.customerId });
+    return sendPdf(reply, fileName, content);
+  });
 }
