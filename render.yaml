@@ -9,7 +9,7 @@ services:
     region: singapore
     branch: main
     buildCommand: npm ci --include=dev && npm run prisma:generate -w backend
-    startCommand: cd backend && npx prisma db push --skip-generate && npx tsx prisma/seed.ts && npx tsx src/server.ts
+    startCommand: cd backend && npx prisma db push --skip-generate && npx tsx prisma/seed.ts && npx tsx prisma/seedDemo.ts && npx tsx src/server.ts
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_VERSION
