@@ -544,21 +544,134 @@ export async function issueInvoice(prisma: PrismaClient, id: number, version: nu
     title: `請求書 ${issued.invoiceNo} を発行しました`,
     body: `${issued.customerName} 御中　ご請求金額 ${issued.totalAmount.toLocaleString('ja-JP')} 円（お支払期日 ${issued.dueDate}）`,
     linkPath: `/invoices/${id}`,
+    portalLinkPath: `/portal/invoices/${id}`,
   });
   return getInvoice(prisma, id);
 }
 
-/** 送付：送付日時を記録する。TODO: メール送信（添付 PDF）は通知の送信キューが出来てから */
+/** 発行済みの請求書の PDF を documents に保存したものを返す（発行時に保存できていなければここで作る） */
+async function ensureInvoiceDocument(db: Db, inv: InvoiceRow, actorId: number | null): Promise<number> {
+  if (inv.documentId != null) return inv.documentId;
+  const doc = await saveDocument(db, {
+    docType: 'INVOICE',
+    fileName: `請求書_${inv.invoiceNo}.pdf`,
+    content: await buildPdf(db, inv, false),
+    generatedBy: actorId,
+  });
+  await db.invoice.update({ where: { id: inv.id }, data: { documentId: doc.id } });
+  return doc.id;
+}
+
+/** 送付：送付日時を記録し、顧客ユーザーへ請求書 PDF を添付したメール通知を積む */
 export async function sendInvoice(prisma: PrismaClient, id: number, version: number, actor: Actor) {
   const inv = await loadInvoice(prisma, id);
   if (inv.version !== version) throw new AppError('CONFLICT');
   if (!ISSUED_STATUSES.includes(inv.status)) throw new AppError('INVALID_STATE', '発行済みの請求書だけ送付できます。');
-  const res = await prisma.invoice.updateMany({
-    where: { id, version },
-    data: { sentAt: new Date(), updatedBy: actor.id, version: { increment: 1 } },
+  const documentId = await ensureInvoiceDocument(prisma, inv, actor.id);
+  await prisma.$transaction(async (tx) => {
+    const res = await tx.invoice.updateMany({
+      where: { id, version },
+      data: { sentAt: new Date(), updatedBy: actor.id, version: { increment: 1 } },
+    });
+    if (res.count === 0) throw new AppError('CONFLICT');
+    await notify(tx, {
+      event: 'INVOICE_SENT',
+      customerId: inv.customerId,
+      title: `請求書 ${inv.invoiceNo} をお送りしました`,
+      body: `${inv.customerName} 御中　ご請求金額 ${inv.totalAmount.toLocaleString('ja-JP')} 円（お支払期日 ${inv.dueDate}）`,
+      linkPath: `/invoices/${id}`,
+      portalLinkPath: `/portal/invoices/${id}`,
+      documentIds: [documentId],
+    });
   });
-  if (res.count === 0) throw new AppError('CONFLICT');
   return getInvoice(prisma, id);
+}
+
+// ---------------------------------------------------------------- 顧客向け（/portal/invoices）
+
+/** 顧客に見せる請求書の状態（発行済み以降。下書き・取消は見せない） */
+const PORTAL_INVOICE_STATUSES = ['ISSUED', 'PARTIALLY_PAID', 'PAID'];
+
+function paidStatusOf(i: { status: string; totalAmount: number; paidAmount: number }): 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' {
+  if (i.status === 'PAID' || i.paidAmount >= i.totalAmount) return 'PAID';
+  return i.paidAmount > 0 ? 'PARTIALLY_PAID' : 'UNPAID';
+}
+
+function toPortalInvoiceSummary(i: {
+  id: number;
+  invoiceNo: string | null;
+  issueDate: string;
+  dueDate: string;
+  totalAmount: number;
+  paidAmount: number;
+  status: string;
+  sentAt: Date | null;
+}) {
+  return {
+    id: i.id,
+    invoiceNo: i.invoiceNo ?? '',
+    issueDate: i.issueDate,
+    dueDate: i.dueDate,
+    totalAmount: i.totalAmount,
+    paidAmount: i.paidAmount,
+    balance: i.totalAmount - i.paidAmount,
+    paidStatus: paidStatusOf(i),
+    sentAt: i.sentAt?.toISOString() ?? null,
+  };
+}
+
+/** 顧客の請求書（customerId はセッションの値。他社・下書き・取消は 404） */
+async function loadPortalInvoice(db: Db, customerId: number, id: number) {
+  const inv = await db.invoice.findFirst({
+    where: { id, customerId, status: { in: PORTAL_INVOICE_STATUSES } },
+    include: invoiceInclude,
+  });
+  if (!inv) throw new AppError('NOT_FOUND', '請求書が見つかりません。');
+  return inv;
+}
+
+export async function listPortalInvoices(db: Db, customerId: number, q: { page: number; pageSize: number }) {
+  const where: Prisma.InvoiceWhereInput = { customerId, status: { in: PORTAL_INVOICE_STATUSES } };
+  const [total, rows] = await Promise.all([
+    db.invoice.count({ where }),
+    db.invoice.findMany({
+      where,
+      orderBy: [{ issueDate: 'desc' }, { id: 'desc' }],
+      skip: (q.page - 1) * q.pageSize,
+      take: q.pageSize,
+    }),
+  ]);
+  return { items: rows.map(toPortalInvoiceSummary), total, page: q.page, pageSize: q.pageSize };
+}
+
+export async function getPortalInvoice(db: Db, customerId: number, id: number) {
+  const i = await loadPortalInvoice(db, customerId, id);
+  return {
+    ...toPortalInvoiceSummary(i),
+    customerName: i.customerName,
+    registrationNo: i.registrationNo,
+    billingType: i.billingType,
+    periodFrom: i.periodFrom,
+    periodTo: i.periodTo,
+    subtotal: i.subtotal,
+    taxAmount: i.taxAmount,
+    lines: i.lines.map((l) => ({
+      lineNo: l.lineNo,
+      transactionDate: l.transactionDate,
+      description: l.description,
+      quantity: l.quantity,
+      unit: l.unit,
+      amount: l.amount,
+      taxRate: l.taxRate,
+    })),
+    taxSummaries: i.taxSummaries.map((s) => ({ taxRate: s.taxRate, taxableAmount: s.taxableAmount, taxAmount: s.taxAmount })),
+  };
+}
+
+/** 顧客向けの請求書 PDF（自社の発行済み以降だけ。発行時に保存したファイル） */
+export async function getPortalInvoicePdf(prisma: PrismaClient, customerId: number, id: number) {
+  await loadPortalInvoice(prisma, customerId, id);
+  return getInvoicePdf(prisma, id);
 }
 
 /** 取消（T11）：消込がないこと。J3 があれば逆仕訳。売上は未請求に戻る。 */

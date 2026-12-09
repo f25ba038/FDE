@@ -19,6 +19,7 @@ export const NOTIFICATION_EVENTS = [
   'DELIVERY_COMPLETED',
   'DELIVERY_NOTE_SENT',
   'INVOICE_ISSUED',
+  'INVOICE_SENT',
   'PAYMENT_OVERDUE',
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
@@ -38,6 +39,7 @@ const EMAIL_EVENTS: ReadonlySet<NotificationEvent> = new Set<NotificationEvent>(
   'DELIVERY_COMPLETED',
   'DELIVERY_NOTE_SENT',
   'INVOICE_ISSUED',
+  'INVOICE_SENT',
   'PAYMENT_OVERDUE',
 ]);
 
@@ -54,16 +56,39 @@ export interface NotifyInput {
   caseId?: number;
   title: string;
   body?: string;
-  /** 画面のパス。省略時、caseId があれば `/cases/{caseId}` */
+  /** 社内画面のパス。省略時、caseId があれば `/cases/{caseId}` */
   linkPath?: string;
+  /**
+   * 顧客ユーザー向けのパス（`/portal/...`）。省略時は linkPath が `/portal` で始まればそれ、
+   * なければ caseId があれば `/portal/cases/{caseId}`、それもなければ `/portal`。
+   */
+  portalLinkPath?: string;
+  /** メールに添付する帳票（documents.id）。メールを送るイベントのときだけ添付される */
+  documentIds?: number[];
+}
+
+const isPortalPath = (p: string | undefined | null): p is string => !!p && (p === '/portal' || p.startsWith('/portal/'));
+
+/** 社内ユーザー向けと顧客ユーザー向けのリンクを決める */
+export function resolveLinks(input: Pick<NotifyInput, 'linkPath' | 'portalLinkPath' | 'caseId'>): {
+  staff: string | null;
+  customer: string;
+} {
+  const caseLink = input.caseId != null ? `/cases/${input.caseId}` : null;
+  const staff = input.linkPath != null && !isPortalPath(input.linkPath) ? input.linkPath : caseLink;
+  const customer =
+    input.portalLinkPath ??
+    (isPortalPath(input.linkPath) ? input.linkPath : input.caseId != null ? `/portal/cases/${input.caseId}` : '/portal');
+  return { staff, customer };
 }
 
 /**
  * 通知を作る（宛先ごとに notifications に1行）。宛先は userIds・roles・customerId の和集合（重複は1件）。
  * 作成した件数を返す。宛先が0人なら何もしない。
  * - 業務処理と同じトランザクション（tx）で呼んでも、確定後に prisma で呼んでもよい。
- * - メールは email_status=PENDING にして積むだけ。
- *   TODO: jobs/ の送信キュー（1分ごと、nodemailer、MAIL_TRANSPORT=console|smtp）で PENDING を送って SENT/FAILED にする。
+ * - リンクは宛先が顧客ユーザーなら `/portal/...`（portalLinkPath）、社内ユーザーなら linkPath。
+ * - メールは email_status=PENDING にして積むだけ（送信は jobs/mailQueue.ts）。
+ *   documentIds があれば notification_attachments に記録し、送信時に添付する。
  */
 export async function notify(db: Db, input: NotifyInput): Promise<number> {
   const ids = new Set<number>(input.userIds ?? []);
@@ -76,18 +101,29 @@ export async function notify(db: Db, input: NotifyInput): Promise<number> {
   }
   if (ids.size === 0) return 0;
 
-  const linkPath = input.linkPath ?? (input.caseId != null ? `/cases/${input.caseId}` : null);
+  const recipients = await db.user.findMany({ where: { id: { in: [...ids] } }, select: { id: true, role: true } });
+  const roleOf = new Map(recipients.map((u) => [u.id, u.role]));
+  const links = resolveLinks(input);
   const emailStatus = EMAIL_EVENTS.has(input.event) ? 'PENDING' : 'NONE';
-  const result = await db.notification.createMany({
-    data: [...ids].map((userId) => ({
-      userId,
-      eventType: input.event,
-      title: input.title,
-      body: input.body ?? null,
-      linkPath,
-      caseId: input.caseId ?? null,
-      emailStatus,
-    })),
-  });
-  return result.count;
+  const documentIds = emailStatus === 'PENDING' ? [...new Set(input.documentIds ?? [])] : [];
+  const rows = [...ids].map((userId) => ({
+    userId,
+    eventType: input.event,
+    title: input.title,
+    body: input.body ?? null,
+    linkPath: roleOf.get(userId) === 'CUSTOMER' ? links.customer : links.staff,
+    caseId: input.caseId ?? null,
+    emailStatus,
+  }));
+
+  if (documentIds.length === 0) {
+    const result = await db.notification.createMany({ data: rows });
+    return result.count;
+  }
+  for (const data of rows) {
+    await db.notification.create({
+      data: { ...data, attachments: { create: documentIds.map((documentId) => ({ documentId })) } },
+    });
+  }
+  return rows.length;
 }

@@ -199,7 +199,7 @@ export async function accountingRoutes(app: FastifyInstance): Promise<void> {
     const user = requireRole(request, 'ADMIN');
     const { period } = PeriodParam.parse(request.params);
     const { reason } = ReopenRequest.parse(request.body ?? {});
-    const result = await reopenPeriod(app.prisma, period);
+    const result = await reopenPeriod(app.prisma, period, { reason, userId: user.id });
     request.log.info({ period, reason, userId: user.id }, 'accounting period reopened');
     return result;
   });

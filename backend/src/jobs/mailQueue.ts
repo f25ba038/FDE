@@ -1,17 +1,24 @@
 import type { PrismaClient } from '@prisma/client';
 import nodemailer, { type Transporter } from 'nodemailer';
+import { readDocument } from '../services/documentService.js';
 
 /**
  * メール送信キュー（1分ごと）。notifications.email_status=PENDING を送って SENT / FAILED にする。
  * - MAIL_TRANSPORT=console（既定）：送らずにログへ出して SENT にする（開発・実習用）
  * - MAIL_TRANSPORT=smtp：SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / MAIL_FROM で送る（Mailpit なら 1025）
- * 宛先にメールアドレスがないユーザーは FAILED にする。
- * TODO: QUOTE_SENT は見積書 PDF を添付する（03 §6）。今は本文に画面のリンクだけ。
+ * 宛先にメールアドレスがないユーザー、添付ファイルが読めないものは FAILED にする。
+ * notification_attachments の帳票（見積書 PDF・納品明細 Excel・請求書 PDF など）を添付する。
  */
+export interface MailAttachment {
+  filename: string;
+  content: Buffer;
+}
+
 export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  attachments?: MailAttachment[];
 }
 
 export type SendMail = (msg: MailMessage) => Promise<void>;
@@ -32,7 +39,7 @@ export function defaultSender(log: (msg: string) => void = console.log): SendMai
   const from = process.env.MAIL_FROM ?? 'PrintLink <no-reply@printlink.local>';
   const transport = cachedTransport;
   return async (m) => {
-    await transport.sendMail({ from, to: m.to, subject: m.subject, text: m.text });
+    await transport.sendMail({ from, to: m.to, subject: m.subject, text: m.text, attachments: m.attachments ?? [] });
   };
 }
 
@@ -43,7 +50,10 @@ export async function runMailQueue(
 ): Promise<{ sent: number; failed: number }> {
   const rows = await prisma.notification.findMany({
     where: { emailStatus: 'PENDING' },
-    include: { user: { select: { email: true, isActive: true } } },
+    include: {
+      user: { select: { email: true, isActive: true } },
+      attachments: { include: { document: true }, orderBy: { id: 'asc' } },
+    },
     orderBy: { id: 'asc' },
     take: batchSize,
   });
@@ -54,7 +64,16 @@ export async function runMailQueue(
     try {
       if (!n.user.isActive || !n.user.email) throw new Error('宛先がありません');
       const text = [n.body ?? '', n.linkPath ? `${baseUrl}${n.linkPath}` : ''].filter(Boolean).join('\n\n');
-      await send({ to: n.user.email, subject: `[PrintLink] ${n.title}`, text });
+      const attachments: MailAttachment[] = [];
+      for (const a of n.attachments) {
+        attachments.push({ filename: a.document.fileName, content: await readDocument(a.document) });
+      }
+      await send({
+        to: n.user.email,
+        subject: `[PrintLink] ${n.title}`,
+        text,
+        ...(attachments.length ? { attachments } : {}),
+      });
       await prisma.notification.update({ where: { id: n.id }, data: { emailStatus: 'SENT', emailedAt: new Date() } });
       sent++;
     } catch {

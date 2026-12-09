@@ -14,10 +14,14 @@ export interface AccountingPeriodDto {
   status: 'OPEN' | 'CLOSED';
   closedByName: string | null;
   closedAt: string | null;
+  /** 直近の締め解除の理由・実行者・日時（解除したことがなければ null） */
+  reopenReason: string | null;
+  reopenedByName: string | null;
+  reopenedAt: string | null;
 }
 
 async function toDto(prisma: PrismaClient, rows: AccountingPeriod[]): Promise<AccountingPeriodDto[]> {
-  const ids = [...new Set(rows.map((r) => r.closedBy).filter((v): v is number => v != null))];
+  const ids = [...new Set(rows.flatMap((r) => [r.closedBy, r.reopenedBy]).filter((v): v is number => v != null))];
   const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
   const names = new Map(users.map((u) => [u.id, u.name]));
   return rows.map((r) => ({
@@ -25,6 +29,9 @@ async function toDto(prisma: PrismaClient, rows: AccountingPeriod[]): Promise<Ac
     status: r.status === 'CLOSED' ? 'CLOSED' : 'OPEN',
     closedByName: r.closedBy != null ? names.get(r.closedBy) ?? null : null,
     closedAt: r.closedAt?.toISOString() ?? null,
+    reopenReason: r.reopenReason,
+    reopenedByName: r.reopenedBy != null ? names.get(r.reopenedBy) ?? null : null,
+    reopenedAt: r.reopenedAt?.toISOString() ?? null,
   }));
 }
 
@@ -37,7 +44,15 @@ export async function listPeriods(prisma: PrismaClient): Promise<AccountingPerio
   const map = new Map(rows.map((r) => [r.period, r]));
   const dtos = await toDto(prisma, rows);
   for (const { period } of journalPeriods) {
-    if (!map.has(period)) dtos.push({ period, status: 'OPEN', closedByName: null, closedAt: null });
+    if (!map.has(period)) dtos.push({
+      period,
+      status: 'OPEN',
+      closedByName: null,
+      closedAt: null,
+      reopenReason: null,
+      reopenedByName: null,
+      reopenedAt: null,
+    });
   }
   return dtos.sort((a, b) => b.period.localeCompare(a.period));
 }
@@ -77,17 +92,28 @@ export async function closePeriod(prisma: PrismaClient, period: string, userId: 
   return (await toDto(prisma, [row]))[0]!;
 }
 
-export async function reopenPeriod(prisma: PrismaClient, period: string): Promise<AccountingPeriodDto> {
+/** 締めの解除。理由・実行者・日時を accounting_periods に残す（直近の1回分） */
+export async function reopenPeriod(
+  prisma: PrismaClient,
+  period: string,
+  opts: { reason?: string; userId?: number } = {},
+): Promise<AccountingPeriodDto> {
   const current = await prisma.accountingPeriod.findUnique({ where: { period } });
   if (current?.status !== 'CLOSED') throw new AppError('INVALID_STATE', `会計月 ${period} は締められていません。`);
   const laterClosed = await prisma.accountingPeriod.findFirst({ where: { period: { gt: period }, status: 'CLOSED' } });
   if (laterClosed) {
     throw new AppError('BUSINESS_RULE', `翌月以降（${laterClosed.period}）が締め済みのため解除できません。`);
   }
-  // TODO: 解除理由（reason）の保存先がスキーマに無いので、今はログのみ（ハンドラー側）
   const row = await prisma.accountingPeriod.update({
     where: { period },
-    data: { status: 'OPEN', closedBy: null, closedAt: null },
+    data: {
+      status: 'OPEN',
+      closedBy: null,
+      closedAt: null,
+      reopenReason: opts.reason ?? null,
+      reopenedBy: opts.userId ?? null,
+      reopenedAt: new Date(),
+    },
   });
   return (await toDto(prisma, [row]))[0]!;
 }

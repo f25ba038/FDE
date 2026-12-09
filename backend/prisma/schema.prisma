@@ -709,9 +709,10 @@ model Document {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  quotes        Quote[]
-  deliveryNotes DeliveryNote[]
-  invoices      Invoice[]
+  quotes                  Quote[]
+  deliveryNotes           DeliveryNote[]
+  invoices                Invoice[]
+  notificationAttachments NotificationAttachment[]
 
   @@map("documents")
 }
@@ -937,12 +938,15 @@ model JournalLine {
 }
 
 model AccountingPeriod {
-  period    String    @id
-  status    String    @default("OPEN")
-  closedBy  Int?      @map("closed_by")
-  closedAt  DateTime? @map("closed_at")
-  createdAt DateTime  @default(now()) @map("created_at")
-  updatedAt DateTime  @updatedAt @map("updated_at")
+  period       String    @id
+  status       String    @default("OPEN")
+  closedBy     Int?      @map("closed_by")
+  closedAt     DateTime? @map("closed_at")
+  reopenReason String?   @map("reopen_reason") // 直近の締め解除の理由
+  reopenedBy   Int?      @map("reopened_by")
+  reopenedAt   DateTime? @map("reopened_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
 
   @@map("accounting_periods")
 }
@@ -963,11 +967,26 @@ model Notification {
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
-  user User  @relation(fields: [userId], references: [id])
-  case Case? @relation(fields: [caseId], references: [id])
+  user        User                     @relation(fields: [userId], references: [id])
+  case        Case?                    @relation(fields: [caseId], references: [id])
+  attachments NotificationAttachment[]
 
   @@index([userId, readAt])
   @@map("notifications")
+}
+
+/// 通知メールの添付ファイル（帳票）。1通知に複数可
+model NotificationAttachment {
+  id             Int      @id @default(autoincrement())
+  notificationId Int      @map("notification_id")
+  documentId     Int      @map("document_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  document     Document     @relation(fields: [documentId], references: [id])
+
+  @@unique([notificationId, documentId])
+  @@map("notification_attachments")
 }
 
 model DataImport {
