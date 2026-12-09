@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
+import { DomainError } from '../domain/errors.js';
 
 /** 05_API設計.md §1.3 のエラーコード */
 export type ErrorCode =
@@ -62,6 +63,16 @@ export function registerErrorHandler(app: FastifyInstance): void {
       return reply
         .status(error.statusCode)
         .send({ code: error.code, message: error.message, details: error.details });
+    }
+    if (error instanceof DomainError) {
+      // domain/ の業務ルール違反 → 422。工程予約の重なりだけ 409 SCHEDULE_CONFLICT
+      const code: ErrorCode = error.code === 'SCHEDULE_CONFLICT' ? 'SCHEDULE_CONFLICT'
+        : /TRANSITION|STATE/.test(error.code) ? 'INVALID_STATE' : 'BUSINESS_RULE';
+      return reply.status(STATUS[code]).send({
+        code,
+        message: error.message,
+        details: [{ message: error.message, reason: error.code }],
+      });
     }
     if (error instanceof ZodError) {
       return reply.status(400).send({
