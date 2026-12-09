@@ -21,6 +21,10 @@ import { calculateSingleRate, DEFAULT_TAX_RATE, TaxRuleError } from '../domain/t
 import { fromBusinessDate, toBusinessDate } from '../lib/date.js';
 import { AppError } from '../plugins/errorHandler.js';
 import { nextNumber } from './numberingService.js';
+import { addActivity } from './caseService.js';
+import { readDocument, saveDocument } from './documentService.js';
+import { notify } from './notificationService.js';
+import { loadQuotePdfData, quoteFileName, renderQuotePdf } from '../documents/pdf/quote.js';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type Actor = Pick<User, 'id' | 'role' | 'canApproveDiscount'>;
@@ -374,6 +378,7 @@ export async function createQuote(prisma: PrismaClient, caseId: number, input: Q
         lines: { create: linesData(calc) },
       },
     });
+    await addActivity(tx, caseId, 'QUOTE_CREATED', `見積 ${displayNo(q)} を作成しました`, user.id, { quoteId: q.id });
     return q.id;
   });
   return getQuote(prisma, id, user);
@@ -456,6 +461,10 @@ export async function reviseQuote(prisma: PrismaClient, quoteId: number, version
         },
       },
     });
+    await addActivity(tx, q.caseId, 'QUOTE_REVISED', `見積 ${displayNo(q)} を改版し ${displayNo(created)} を作成しました`, user.id, {
+      fromQuoteId: q.id,
+      quoteId: created.id,
+    });
     return created.id;
   });
   return getQuote(prisma, id, user);
@@ -471,6 +480,23 @@ export async function requestApproval(prisma: PrismaClient, quoteId: number, ver
     assertQuoteTransition(q.status as QuoteStatus, 'PENDING_APPROVAL');
     await updateWithVersion(tx, quoteId, version, { status: 'PENDING_APPROVAL', approvalStatus: 'PENDING' });
     await tx.approvalRequest.create({ data: { quoteId, requestedBy: user.id, requestComment: comment ?? null } });
+    await addActivity(tx, q.caseId, 'APPROVAL_REQUESTED', `見積 ${displayNo(q)} の値引き承認を依頼しました`, user.id, {
+      quoteId,
+      comment: comment ?? null,
+    });
+    // 承認者（承認フラグを持つ有効なユーザー。作成者本人を除く）へ通知
+    const approvers = await tx.user.findMany({
+      where: { isActive: true, canApproveDiscount: true, id: { not: q.issuedBy } },
+      select: { id: true },
+    });
+    await notify(tx, {
+      event: 'APPROVAL_REQUESTED',
+      userIds: approvers.map((a) => a.id),
+      caseId: q.caseId,
+      title: `値引き承認の依頼があります（${displayNo(q)}）`,
+      body: `${q.customerName} 値引額 ${q.discountAmount}円${comment ? ` / ${comment}` : ''}`,
+      linkPath: `/quotes/${quoteId}`,
+    });
   });
   return getQuote(prisma, quoteId, user);
 }
@@ -505,12 +531,31 @@ export async function decideApproval(
         data: { decision, decidedBy: user.id, decidedAt: now, decisionComment: comment ?? null },
       });
     }
+    const label = decision === 'APPROVED' ? '承認' : '差し戻し';
+    await addActivity(tx, q.caseId, 'APPROVAL_DECIDED', `見積 ${displayNo(q)} の値引きを${label}しました`, user.id, {
+      quoteId,
+      decision,
+      comment: comment ?? null,
+    });
+    await notify(tx, {
+      event: 'APPROVAL_DECIDED',
+      userIds: [q.issuedBy, ...(pending ? [pending.requestedBy] : [])],
+      caseId: q.caseId,
+      title: `値引きが${label}されました（${displayNo(q)}）`,
+      body: comment ?? undefined,
+      linkPath: `/quotes/${quoteId}`,
+    });
   });
   return getQuote(prisma, quoteId, user);
 }
 
 /** 送付。値引きがある見積は承認済みでないと 422。 */
 export async function sendQuote(prisma: PrismaClient, quoteId: number, version: number, user: Actor) {
+  // PDF の生成は時間がかかるので、トランザクションの外で先に作る（内容は送付で変わらない）
+  const pdfData = await loadQuotePdfData(prisma, quoteId);
+  if (!pdfData) throw new AppError('NOT_FOUND', '見積が見つかりません。');
+  checkVersion(pdfData.quote, version);
+  const pdf = await renderQuotePdf(pdfData);
   await prisma.$transaction(async (tx) => {
     const q = await loadQuote(tx, quoteId);
     checkVersion(q, version);
@@ -518,8 +563,19 @@ export async function sendQuote(prisma: PrismaClient, quoteId: number, version: 
       throw new AppError('BUSINESS_RULE', '値引きがある見積は、承認されるまで送付できません。');
     }
     assertQuoteTransition(q.status as QuoteStatus, 'SENT');
-    // TODO: PDF 生成・保存（documents）、顧客向けページ公開、メール送信
+    // 送付した見積書は documents に保存し、以後は同じファイルを返す
+    const doc = await saveDocument(tx, { docType: 'QUOTE', fileName: quoteFileName(q), content: pdf, generatedBy: user.id });
     await updateWithVersion(tx, quoteId, version, { status: 'SENT', sentAt: new Date() });
+    await tx.quote.update({ where: { id: quoteId }, data: { documentId: doc.id } });
+    await addActivity(tx, q.caseId, 'QUOTE_SENT', `見積 ${displayNo(q)} を送付しました`, user.id, { quoteId, documentId: doc.id });
+    await notify(tx, {
+      event: 'QUOTE_SENT',
+      customerId: q.case.customerId,
+      caseId: q.caseId,
+      title: `お見積りをお送りしました（${displayNo(q)}）`,
+      body: `御見積金額（税込） ${q.totalAmount}円 / 有効期限 ${q.validUntil}`,
+      linkPath: `/portal/cases/${q.caseId}`,
+    });
   });
   return getQuote(prisma, quoteId, user);
 }
@@ -571,4 +627,29 @@ export async function listApprovals(
     pageSize,
     total,
   };
+}
+
+/**
+ * 見積書 PDF。送付済み（documents あり）は保存したファイル、それ以外はその場で作るプレビュー。
+ * customerId を渡すと、その顧客の送付済み以降の見積だけ返す（顧客向け）。
+ */
+export async function getQuotePdf(
+  db: Db,
+  quoteId: number,
+  opts: { customerId?: number } = {},
+): Promise<{ fileName: string; content: Buffer }> {
+  const q = await db.quote.findFirst({
+    where: {
+      id: quoteId,
+      ...(opts.customerId != null
+        ? { case: { customerId: opts.customerId }, status: { in: ['SENT', 'ACCEPTED', 'ORDERED', 'EXPIRED', 'LOST'] } }
+        : {}),
+    },
+    include: { document: true },
+  });
+  if (!q) throw new AppError('NOT_FOUND', '見積が見つかりません。');
+  if (q.document) return { fileName: q.document.fileName, content: await readDocument(q.document) };
+  const data = await loadQuotePdfData(db, quoteId);
+  if (!data) throw new AppError('NOT_FOUND', '見積が見つかりません。');
+  return { fileName: quoteFileName(q), content: await renderQuotePdf(data) };
 }

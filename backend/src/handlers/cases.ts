@@ -12,6 +12,15 @@ import {
   listCases,
   updateCase,
 } from '../services/caseService.js';
+import {
+  MAX_ATTACHMENT_BYTES,
+  listAttachments,
+  parseMultipartFile,
+  readAttachment,
+  uploadAttachment,
+  type UploadedFile,
+} from '../services/attachmentService.js';
+import { AppError } from '../plugins/errorHandler.js';
 
 const ALL_STAFF = ['SALES', 'PRODUCTION', 'ACCOUNTING', 'SHIPPING', 'ADMIN'] as const;
 
@@ -94,6 +103,12 @@ const CopyRequest = z.object({
   copyLatestQuoteLines: z.boolean().default(true),
 });
 
+const Base64Upload = z.object({
+  fileName: z.string().min(1).max(255),
+  contentBase64: z.string().min(1),
+  contentType: z.string().max(100).optional(),
+});
+
 const CommentRequest = z.object({ message: z.string().min(1).max(2000) });
 
 export async function casesRoutes(app: FastifyInstance): Promise<void> {
@@ -160,5 +175,48 @@ export async function casesRoutes(app: FastifyInstance): Promise<void> {
     const { caseId } = IdParam.parse(request.params);
     const { message } = CommentRequest.parse(request.body ?? {});
     return reply.status(201).send(await createComment(app.prisma, caseId, message, user));
+  });
+
+  // ---- 添付ファイル ----
+  // multipart/form-data は本文を Buffer で受けて attachmentService で取り出す（このプラグインの中だけ有効）
+  app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer', bodyLimit: MAX_ATTACHMENT_BYTES + 1024 * 1024 }, (_req, body, done) =>
+    done(null, body),
+  );
+
+  // operationId: listCaseAttachments
+  app.get('/cases/:caseId/attachments', async (request) => {
+    requireRole(request, ...ALL_STAFF);
+    const { caseId } = IdParam.parse(request.params);
+    return listAttachments(app.prisma, caseId);
+  });
+
+  // operationId: uploadCaseAttachment（multipart の file。JSON { fileName, contentBase64, contentType? } も受ける）
+  app.post('/cases/:caseId/attachments', async (request, reply) => {
+    const user = requireRole(request, 'SALES', 'PRODUCTION', 'ADMIN');
+    const { caseId } = IdParam.parse(request.params);
+    let file: UploadedFile | null = null;
+    const ct = String(request.headers['content-type'] ?? '');
+    if (Buffer.isBuffer(request.body) && ct.startsWith('multipart/form-data')) {
+      file = parseMultipartFile(request.body, ct);
+    } else if (request.body && typeof request.body === 'object') {
+      const b = Base64Upload.parse(request.body);
+      file = { fileName: b.fileName, contentType: b.contentType ?? null, content: Buffer.from(b.contentBase64, 'base64') };
+    }
+    if (!file) throw new AppError('VALIDATION_ERROR', undefined, [{ field: 'file', message: 'ファイルを選んでください。' }]);
+    return reply.status(201).send(await uploadAttachment(app.prisma, caseId, file, user));
+  });
+
+  // operationId: downloadAttachment
+  app.get('/attachments/:attachmentId/file', async (request, reply) => {
+    requireRole(request, ...ALL_STAFF);
+    const { attachmentId } = z.object({ attachmentId: z.coerce.number().int().positive() }).parse(request.params);
+    const { attachment, content } = await readAttachment(app.prisma, attachmentId);
+    return reply
+      .header('content-type', 'application/octet-stream')
+      .header(
+        'content-disposition',
+        `attachment; filename="file"; filename*=UTF-8''${encodeURIComponent(attachment.fileName)}`,
+      )
+      .send(content);
   });
 }

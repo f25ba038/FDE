@@ -3,6 +3,7 @@ import { assertQuoteTransition, assertTransition, type CaseStatus, type QuoteSta
 import { toBusinessDate } from '../lib/date.js';
 import { AppError } from '../plugins/errorHandler.js';
 import { nextNumber } from './numberingService.js';
+import { notify } from './notificationService.js';
 
 /**
  * 顧客向けページの業務手続き。
@@ -204,7 +205,14 @@ export async function createQuoteRequest(
         actorUserId: user.id,
       },
     });
-    // TODO: 担当営業への通知（notifications テーブルができたら作成する）
+    // 担当営業へ通知（担当がいなければ営業全員）
+    await notify(tx, {
+      event: 'CASE_RECEIVED_FROM_PORTAL',
+      ...(customer.salesUserId ? { userIds: [customer.salesUserId] } : { roles: ['SALES'] }),
+      caseId: created.id,
+      title: `顧客向けページから${extra.isReorder ? '再注文' : '見積依頼'}がありました（${caseNo}）`,
+      body: `${customer.name} / ${input.title}`,
+    });
     return created.id;
   });
   return getCase(prisma, user.customerId, caseId);
@@ -278,7 +286,14 @@ export async function acceptQuote(
         actorUserId: user.id,
       },
     });
-    // TODO: 担当営業への通知（notifications テーブルができたら作成する）
+    const c = await tx.case.findUniqueOrThrow({ where: { id: quote.caseId }, include: { customer: true } });
+    await notify(tx, {
+      event: 'QUOTE_ACCEPTED',
+      ...(c.salesUserId ? { userIds: [c.salesUserId, quote.issuedBy] } : { userIds: [quote.issuedBy], roles: ['SALES'] }),
+      caseId: quote.caseId,
+      title: `見積が承諾されました（${quote.quoteNo}-${quote.revision}）`,
+      body: `${c.customer.name} / ${c.title}${input.customerPoNo ? ` / 発注番号 ${input.customerPoNo}` : ''}`,
+    });
   });
   return getCase(prisma, user.customerId, quote.caseId);
 }
