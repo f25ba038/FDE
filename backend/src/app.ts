@@ -11,6 +11,8 @@ import { portalRoutes } from './handlers/portal.js';
 import { customerRoutes } from './handlers/customers.js';
 import { masterRoutes } from './handlers/masters.js';
 import { userRoutes } from './handlers/users.js';
+import { shipmentRoutes } from './handlers/shipments.js';
+import { shippingMasterRoutes } from './handlers/shippingMasters.js';
 import { registerAuth } from './plugins/auth.js';
 import { registerErrorHandler } from './plugins/errorHandler.js';
 import { registerPrisma } from './plugins/prisma.js';
@@ -45,6 +47,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       await api.register(customerRoutes);
       await api.register(masterRoutes);
       await api.register(userRoutes);
+      await api.register(shipmentRoutes);
+      await api.register(shippingMasterRoutes);
     },
     { prefix: '/api/v1' },
   );
