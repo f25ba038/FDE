@@ -21,7 +21,7 @@ import { calculateSingleRate, DEFAULT_TAX_RATE, TaxRuleError } from '../domain/t
 import { fromBusinessDate, toBusinessDate } from '../lib/date.js';
 import { AppError } from '../plugins/errorHandler.js';
 import { nextNumber } from './numberingService.js';
-import { addActivity } from './caseService.js';
+import { addActivity, changeStatus } from './caseService.js';
 import { readDocument, saveDocument } from './documentService.js';
 import { notify } from './notificationService.js';
 import { loadQuotePdfData, quoteFileName, renderQuotePdf } from '../documents/pdf/quote.js';
@@ -354,8 +354,8 @@ export async function createQuote(prisma: PrismaClient, caseId: number, input: Q
     if (active > 0) throw new AppError('INVALID_STATE', '有効な見積があります。新しい版を作ってください。');
     const status = c.status as CaseStatus;
     if (status === 'RECEIVED') {
-      assertTransition('RECEIVED', 'QUOTING', user.role as Role);
-      await tx.case.update({ where: { id: caseId }, data: { status: 'QUOTING', version: { increment: 1 }, updatedBy: user.id } });
+      // 遷移チェックと STATUS_CHANGED（T02）の記録は changeStatus に任せる
+      await changeStatus(tx, c, 'QUOTING', user);
     } else if (status !== 'QUOTING') {
       throw new AppError('INVALID_STATE', `案件の状態（${status}）では見積を作成できません。`);
     }

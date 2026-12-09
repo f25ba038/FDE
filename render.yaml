@@ -1,5 +1,6 @@
 # Render（https://render.com）のブループリント。
 # Render の管理画面で「New > Blueprint」からこのリポジトリを選ぶと、API サーバーが作られる。
+# 業務画面（web/）は API サーバーが /app/ で配信する（https://printlink-api.onrender.com/app/）。/docs は API を直接試す画面。
 # 実習用の構成：DB は SQLite（サーバー内のファイル）。再起動・再デプロイのたびにシードのデータへ戻る。
 services:
   - type: web

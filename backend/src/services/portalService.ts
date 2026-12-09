@@ -33,7 +33,21 @@ export const FINISHED_SIZES = ['A4', 'A3', 'B5', 'B4', '名刺', 'はがき'];
 const caseInclude = {
   productType: { select: { name: true } },
   paperItem: { select: { name: true } },
-  order: { select: { orderNo: true } },
+  order: {
+    select: {
+      orderNo: true,
+      quantity: true,
+      // 顧客に見せるのは確定済み出荷だけ。納品明細は送付済みのものだけ
+      shipments: {
+        where: { status: 'SHIPPED' },
+        orderBy: [{ splitNo: 'asc' }, { id: 'asc' }],
+        include: {
+          carrier: { select: { name: true } },
+          deliveryNotes: { where: { sentAt: { not: null } }, orderBy: { id: 'desc' }, take: 1, select: { id: true } },
+        },
+      },
+    },
+  },
   quotes: {
     where: { status: { in: VISIBLE_QUOTE_STATUSES } },
     orderBy: [{ quoteNo: 'asc' }, { revision: 'asc' }],
@@ -67,9 +81,27 @@ export function toPortalCase(c: CaseWithRelations, today: string = toBusinessDat
       status: q.status,
       canAccept: q.status === 'SENT' && q.validUntil >= today,
     })),
-    // TODO(段階2): 確定済み出荷を返す
-    shipments: [] as unknown[],
+    shipments: toPortalShipments(c),
   };
+}
+
+function toPortalShipments(c: CaseWithRelations) {
+  if (!c.order) return [];
+  let shipped = 0;
+  return c.order.shipments.map((s) => {
+    shipped += s.quantity;
+    return {
+      shipmentNo: s.shipmentNo,
+      splitNo: s.splitNo,
+      shipmentDate: s.shipmentDate,
+      quantity: s.quantity,
+      remainingAfter: Math.max(0, c.order!.quantity - shipped),
+      carrierName: s.carrier?.name ?? null,
+      trackingNo: s.trackingNo,
+      nextScheduledDate: s.nextScheduledDate,
+      deliveryNoteId: s.deliveryNotes[0]?.id ?? null,
+    };
+  });
 }
 
 async function loadCase(db: PrismaClient | Prisma.TransactionClient, customerId: number, caseId: number) {

@@ -92,6 +92,8 @@ function listRoutes(app: FastifyInstance): { method: string; url: string }[] {
     stack.length = Math.max(depth, 0);
     const url = stack.join('') + m[2];
     stack.push(m[2]);
+    // /app 配下は業務画面（web/）の静的配信で、API 契約の対象外
+    if (url === '/app' || url.startsWith('/app/') || url.startsWith('/app*')) continue;
     for (const method of (m[3] ?? '').split(',').map((s) => s.trim()).filter(Boolean)) {
       if (method !== 'HEAD') out.push({ method, url });
     }

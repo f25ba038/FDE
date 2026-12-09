@@ -7,7 +7,7 @@ import { confirmReservation, type Reservation } from '../domain/schedule.js';
 import { AppError } from '../plugins/errorHandler.js';
 import { nextNumber } from './numberingService.js';
 import { displayNo } from './quoteService.js';
-import { addActivity } from './caseService.js';
+import { addActivity, changeStatus } from './caseService.js';
 import { notify } from './notificationService.js';
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -125,11 +125,8 @@ export async function createOrder(prisma: PrismaClient, input: OrderCreateInput,
       data: { status: 'ORDERED', acceptedAt: quote.acceptedAt ?? new Date(), version: { increment: 1 } },
     });
     if (quoteUpd.count === 0) throw new AppError('CONFLICT');
-    const caseUpd = await tx.case.updateMany({
-      where: { id: c.id, version: c.version },
-      data: { status: 'ORDERED', confirmedDueDate: input.confirmedDueDate, version: { increment: 1 }, updatedBy: user.id },
-    });
-    if (caseUpd.count === 0) throw new AppError('CONFLICT');
+    // 楽観ロック付きの状態変更と STATUS_CHANGED（T04）の記録
+    await changeStatus(tx, c, 'ORDERED', user, { confirmedDueDate: input.confirmedDueDate });
 
     // 仮押さえ（TENTATIVE）を確定にする
     const reservations = await tx.scheduleReservation.findMany({ where: { caseId: c.id, status: 'TENTATIVE' } });

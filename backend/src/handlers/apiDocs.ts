@@ -27,7 +27,7 @@ SwaggerUIBundle({
 </script></body></html>`;
 
 export async function apiDocsRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/', async (_req, reply) => reply.redirect('/docs'));
+  app.get('/', async (_req, reply) => reply.redirect('/app/'));
   app.get('/docs', async (_req, reply) => reply.type('text/html; charset=utf-8').send(html));
   app.get('/openapi.yaml', async (_req, reply) =>
     reply.type('application/yaml; charset=utf-8').send(readFileSync(specPath, 'utf-8')),
