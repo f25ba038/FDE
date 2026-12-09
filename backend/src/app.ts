@@ -3,6 +3,8 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { authRoutes } from './handlers/auth.js';
 import { casesRoutes } from './handlers/cases.js';
 import { scheduleRoutes } from './handlers/schedule.js';
+import { orderRoutes } from './handlers/orders.js';
+import { quoteRoutes } from './handlers/quotes.js';
 import { registerAuth } from './plugins/auth.js';
 import { registerErrorHandler } from './plugins/errorHandler.js';
 import { registerPrisma } from './plugins/prisma.js';
@@ -29,6 +31,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       await api.register(authRoutes);
       await api.register(casesRoutes);
       await api.register(scheduleRoutes);
+      await api.register(quoteRoutes);
+      await api.register(orderRoutes);
     },
     { prefix: '/api/v1' },
   );
