@@ -17,7 +17,7 @@ import {
   trialBalance,
   updateAccount,
 } from '../services/ledgerService.js';
-import { closePeriod, listPeriods, reopenPeriod } from '../services/periodService.js';
+import { closePeriod, closingWarnings, listPeriods, reopenPeriod } from '../services/periodService.js';
 import { DateStr, PageQuery } from './cases.js';
 
 /** 段階3 会計：勘定科目・仕訳・帳簿・月次締め・会計ソフト向け CSV（05_API設計.md §2.7、08_会計設計.md） */
@@ -185,6 +185,13 @@ export async function accountingRoutes(app: FastifyInstance): Promise<void> {
   app.get('/accounting-periods', async (request) => {
     requireRole(request, ...ACCOUNTING);
     return { items: await listPeriods(app.prisma) };
+  });
+
+  // operationId: getAccountingPeriodWarnings（締め前の警告。締めは止めない）
+  app.get('/accounting-periods/:period/warnings', async (request) => {
+    requireRole(request, ...ACCOUNTING);
+    const { period } = PeriodParam.parse(request.params);
+    return closingWarnings(app.prisma, period);
   });
 
   // operationId: closeAccountingPeriod

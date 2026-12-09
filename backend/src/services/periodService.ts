@@ -1,6 +1,6 @@
 import type { AccountingPeriod, PrismaClient } from '@prisma/client';
 import { AppError } from '../plugins/errorHandler.js';
-import { trialBalance } from './ledgerService.js';
+import { periodRange, trialBalance } from './ledgerService.js';
 
 /**
  * 月次締め（08_会計設計.md §6、SCR-094）。
@@ -91,6 +91,67 @@ export async function closePeriod(prisma: PrismaClient, period: string, userId: 
   });
   return (await toDto(prisma, [row]))[0]!;
 }
+
+export type ClosingWarningCode = 'UNBILLED_SALES' | 'UNALLOCATED_PAYMENTS' | 'ESTIMATED_COSTS';
+
+export interface ClosingWarningsDto {
+  period: string;
+  hasWarnings: boolean;
+  items: { code: ClosingWarningCode; message: string; count: number; amount: number }[];
+}
+
+/**
+ * 締め前の警告（SCR-094）。締めは止めず、確認を促すだけ。月末日（periodRange の to）までの日付を対象にする。
+ * - UNBILLED_SALES：未請求の売上（ACTIVE で、取消以外の請求書に載っていない）
+ * - UNALLOCATED_PAYMENTS：未消込残のある入金（入金額＋手数料 − 消込済み）
+ * - ESTIMATED_COSTS：見込み（ESTIMATE）のままの原価（実額の入力漏れ）
+ */
+export async function closingWarnings(prisma: PrismaClient, period: string): Promise<ClosingWarningsDto> {
+  const { to } = periodRange(period);
+  const [sales, payments, costs] = await Promise.all([
+    prisma.sale.findMany({
+      where: {
+        status: 'ACTIVE',
+        salesDate: { lte: to },
+        invoiceLines: { none: { invoice: { status: { not: 'CANCELLED' } } } },
+      },
+      select: { amount: true, taxAmount: true },
+    }),
+    prisma.payment.findMany({
+      where: { status: 'ACTIVE', receivedDate: { lte: to } },
+      select: { amount: true, feeAmount: true, allocatedAmount: true },
+    }),
+    prisma.costEntry.findMany({ where: { kind: 'ESTIMATE', costDate: { lte: to } }, select: { amount: true } }),
+  ]);
+  const unallocated = payments.map((p) => p.amount + p.feeAmount - p.allocatedAmount).filter((v) => v > 0);
+  const items: ClosingWarningsDto['items'] = [];
+  if (sales.length > 0) {
+    items.push({
+      code: 'UNBILLED_SALES',
+      message: `未請求の売上が ${sales.length} 件あります。`,
+      count: sales.length,
+      amount: sales.reduce((s, x) => s + x.amount + x.taxAmount, 0),
+    });
+  }
+  if (unallocated.length > 0) {
+    items.push({
+      code: 'UNALLOCATED_PAYMENTS',
+      message: `消込が済んでいない入金が ${unallocated.length} 件あります。`,
+      count: unallocated.length,
+      amount: unallocated.reduce((s, v) => s + v, 0),
+    });
+  }
+  if (costs.length > 0) {
+    items.push({
+      code: 'ESTIMATED_COSTS',
+      message: `見込みのままの原価が ${costs.length} 件あります（実額を入力してください）。`,
+      count: costs.length,
+      amount: costs.reduce((s, x) => s + x.amount, 0),
+    });
+  }
+  return { period, hasWarnings: items.length > 0, items };
+}
+
 
 /** 締めの解除。理由・実行者・日時を accounting_periods に残す（直近の1回分） */
 export async function reopenPeriod(

@@ -13,6 +13,7 @@ import { AppError } from '../plugins/errorHandler.js';
 import { addActivity, changeStatus, type Actor } from './caseService.js';
 import { notify } from './notificationService.js';
 import { nextNumber } from './numberingService.js';
+import { createRemainderWorkOrderIfNeeded } from './productionService.js';
 import { cancelSaleForShipment, recordSaleForShipment } from './salesService.js';
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -294,6 +295,9 @@ export async function confirmShipment(
     });
 
     await recordSaleForShipment(tx, s.id);
+
+    // F08-04：残数があり、製造の当てがない部数があれば残数分の作業指示を作る（02 §1.2 H3 → P11）
+    if (to === 'PARTIALLY_SHIPPED') await createRemainderWorkOrderIfNeeded(tx, s.orderId, actor);
 
     const remaining = s.order.quantity - siblings.filter((x) => x.status === 'SHIPPED').reduce((a, x) => a + x.quantity, 0);
     await notify(tx, {
