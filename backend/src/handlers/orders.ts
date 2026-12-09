@@ -68,9 +68,10 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     return svc.updateOrder(app.prisma, orderIdOf(request.params), body, user);
   });
 
-  // operationId: getOrderProgress（段階2。TODO）
-  app.get('/orders/:orderId/progress', async (request, reply) => {
+  // operationId: getOrderProgress（段階2。実装は services/productionService.ts）
+  app.get('/orders/:orderId/progress', async (request) => {
     requireRole(request, ...READ_ROLES);
-    return reply.status(501).send({ code: 'INTERNAL_ERROR', message: '受注の進捗は段階2で実装します。', details: [] });
+    const { getOrderProgress } = await import('../services/productionService.js');
+    return getOrderProgress(app.prisma, orderIdOf(request.params));
   });
 }
