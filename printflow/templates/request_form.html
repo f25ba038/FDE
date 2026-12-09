@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>見積を依頼する</h1>
+<div class="card">
+  <p class="muted">送信すると、工程表の空き状況から希望納期に間に合うかを自動で確認し、単価表から金額を計算します。</p>
+  <form method="post">
+    <label for="item">商品・用紙</label>
+    <select id="item" name="item" required>
+      {% for i in items %}<option value="{{ i.id }}" {% if request.form.item == i.id|string %}selected{% endif %}>{{ i.product }}／{{ i.paper }}</option>{% endfor %}
+    </select>
+    <label for="quantity">部数</label>
+    <input id="quantity" name="quantity" type="number" min="1" required value="{{ request.form.quantity }}">
+    <label for="desired_due">希望納期</label>
+    <input id="desired_due" name="desired_due" type="date" required min="{{ today }}" value="{{ request.form.desired_due }}">
+    <label for="note">備考</label>
+    <textarea id="note" name="note">{{ request.form.note }}</textarea>
+    <div><button>見積を依頼する</button></div>
+  </form>
+</div>
+{% endblock %}

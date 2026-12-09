@@ -1,0 +1,5 @@
+<label>商品・用紙</label>
+<select name="item" required>
+  {% for i in items %}<option value="{{ i.id }}" {% if i.id == current_item %}selected{% endif %}>{{ i.product }}／{{ i.paper }}</option>{% endfor %}
+</select>
+<label>部数</label><input type="number" name="quantity" min="1" value="{{ job.quantity }}" required>
