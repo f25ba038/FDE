@@ -19,38 +19,6 @@ export interface UploadedFile {
   content: Buffer;
 }
 
-/**
- * multipart/form-data の本文から、name="file" のパートを取り出す（@fastify/multipart を入れていないための最小実装）。
- * TODO: @fastify/multipart を package.json に入れたら置き換える（ストリーミング・大きいファイル対応）。
- */
-export function parseMultipartFile(body: Buffer, contentType: string, field = 'file'): UploadedFile | null {
-  const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType);
-  const boundary = m?.[1] ?? m?.[2];
-  if (!boundary) return null;
-  const delimiter = Buffer.from(`--${boundary}`);
-  let pos = body.indexOf(delimiter);
-  while (pos !== -1) {
-    const start = pos + delimiter.length;
-    if (body.subarray(start, start + 2).toString() === '--') break; // 終端
-    const headerEnd = body.indexOf('\r\n\r\n', start);
-    if (headerEnd === -1) break;
-    const headers = body.subarray(start, headerEnd).toString('utf8');
-    const next = body.indexOf(delimiter, headerEnd + 4);
-    if (next === -1) break;
-    const disp = /content-disposition:[^\r\n]*/i.exec(headers)?.[0] ?? '';
-    const name = /\bname="([^"]*)"/i.exec(disp)?.[1];
-    const fileNameStar = /filename\*=UTF-8''([^;\r\n]+)/i.exec(disp)?.[1];
-    const fileName = fileNameStar ? decodeURIComponent(fileNameStar) : /filename="([^"]*)"/i.exec(disp)?.[1];
-    if (name === field && fileName != null) {
-      const ct = /content-type:\s*([^\r\n]+)/i.exec(headers)?.[1]?.trim() ?? null;
-      // 本文の末尾の CRLF（区切りの直前）を除く
-      return { fileName, contentType: ct, content: body.subarray(headerEnd + 4, next - 2) };
-    }
-    pos = next;
-  }
-  return null;
-}
-
 async function userName(db: Db, id: number | null): Promise<string | null> {
   if (id == null) return null;
   return (await db.user.findUnique({ where: { id }, select: { name: true } }))?.name ?? null;

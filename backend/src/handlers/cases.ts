@@ -15,12 +15,12 @@ import {
 import {
   MAX_ATTACHMENT_BYTES,
   listAttachments,
-  parseMultipartFile,
   readAttachment,
   uploadAttachment,
   type UploadedFile,
 } from '../services/attachmentService.js';
 import { AppError } from '../plugins/errorHandler.js';
+import { isMultipart, readMultipart } from '../lib/multipart.js';
 
 const ALL_STAFF = ['SALES', 'PRODUCTION', 'ACCOUNTING', 'SHIPPING', 'ADMIN'] as const;
 
@@ -178,11 +178,6 @@ export async function casesRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // ---- 添付ファイル ----
-  // multipart/form-data は本文を Buffer で受けて attachmentService で取り出す（このプラグインの中だけ有効）
-  app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer', bodyLimit: MAX_ATTACHMENT_BYTES + 1024 * 1024 }, (_req, body, done) =>
-    done(null, body),
-  );
-
   // operationId: listCaseAttachments
   app.get('/cases/:caseId/attachments', async (request) => {
     requireRole(request, ...ALL_STAFF);
@@ -195,9 +190,9 @@ export async function casesRoutes(app: FastifyInstance): Promise<void> {
     const user = requireRole(request, 'SALES', 'PRODUCTION', 'ADMIN');
     const { caseId } = IdParam.parse(request.params);
     let file: UploadedFile | null = null;
-    const ct = String(request.headers['content-type'] ?? '');
-    if (Buffer.isBuffer(request.body) && ct.startsWith('multipart/form-data')) {
-      file = parseMultipartFile(request.body, ct);
+    if (isMultipart(request)) {
+      // @fastify/multipart（app.ts で register）で受ける
+      file = (await readMultipart(request, { maxBytes: MAX_ATTACHMENT_BYTES })).file;
     } else if (request.body && typeof request.body === 'object') {
       const b = Base64Upload.parse(request.body);
       file = { fileName: b.fileName, contentType: b.contentType ?? null, content: Buffer.from(b.contentBase64, 'base64') };

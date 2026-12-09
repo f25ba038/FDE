@@ -1,9 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import type { DeliveryNoteFormat } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { DELIVERY_NOTE_TEMPLATE_DIR } from '../documents/excel/deliveryNote.js';
+import { isMultipart, readMultipart } from '../lib/multipart.js';
+import { stripXPrefix, loadWorkbook } from '../lib/xlsx.js';
 import { requireRole } from '../plugins/auth.js';
 import { AppError } from '../plugins/errorHandler.js';
 
@@ -30,8 +34,8 @@ const FormatFields = {
   isDefault: z.boolean(),
 };
 /**
- * 【仮定】multipart（テンプレート xlsx のアップロード）は未対応。
- * いまは backend/templates/delivery-notes に置いたファイル名（templateFileName）を指定する。
+ * JSON の場合は backend/templates/delivery-notes に置いたファイル名（templateFileName）を指定する。
+ * multipart の場合は templateFile（xlsx）をアップロードでき、同じフォルダに保存する（templateFileName は省略可）。
  */
 const FormatCreate = z.object({
   ...FormatFields,
@@ -62,6 +66,37 @@ const toFormat = (f: DeliveryNoteFormat) => ({
   isDefault: f.isDefault,
   version: f.version,
 });
+
+const MAX_TEMPLATE_BYTES = 5 * 1024 * 1024;
+
+/** JSON 文字列の項目（headerCells・columnMap）を読む。読めなければそのまま返して zod に任せる */
+function jsonField(v: string | undefined): unknown {
+  if (v == null || v === '') return undefined;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return v;
+  }
+}
+
+/**
+ * アップロードされたテンプレート xlsx を検証し、templates/delivery-notes に保存してファイル名を返す。
+ * `x:` プレフィックス付きの xlsx は ExcelJS で読めるように変換してから保存する。
+ */
+async function saveUploadedTemplate(fileName: string, content: Buffer): Promise<string> {
+  const invalid = (message: string) => new AppError('VALIDATION_ERROR', undefined, [{ field: 'templateFile', message }]);
+  if (!fileName.toLowerCase().endsWith('.xlsx')) throw invalid('xlsx ファイルを選んでください。');
+  if (content.length === 0) throw invalid('空のファイルです。');
+  try {
+    await loadWorkbook(content);
+  } catch {
+    throw invalid('Excel ファイル（xlsx）として読めません。');
+  }
+  const stored = `uploaded-${randomUUID()}.xlsx`;
+  await mkdir(DELIVERY_NOTE_TEMPLATE_DIR, { recursive: true });
+  await writeFile(resolve(DELIVERY_NOTE_TEMPLATE_DIR, stored), await stripXPrefix(content));
+  return stored;
+}
 
 function assertTemplate(name: string): string {
   const file = basename(name);
@@ -116,12 +151,26 @@ export async function shippingMasterRoutes(app: FastifyInstance): Promise<void> 
     return rows.map(toFormat);
   });
 
-  // operationId: createDeliveryNoteFormat
-  // TODO: openapi は multipart（templateFile）。@fastify/multipart 導入後にアップロード対応する
+  // operationId: createDeliveryNoteFormat（multipart: templateFile と各項目。JSON: templateFileName で既存テンプレートを指定）
   app.post('/delivery-note-formats', async (request, reply) => {
     const user = requireRole(request, 'ADMIN', 'SALES');
-    const body = FormatCreate.parse(request.body ?? {});
-    const templatePath = assertTemplate(body.templateFileName);
+    let body: z.infer<typeof FormatCreate>;
+    let templatePath: string;
+    if (isMultipart(request)) {
+      const { file, fields } = await readMultipart(request, { fileField: 'templateFile', maxBytes: MAX_TEMPLATE_BYTES });
+      body = FormatCreate.parse({
+        name: fields.name,
+        headerCells: jsonField(fields.headerCells),
+        detailStartRow: fields.detailStartRow != null && fields.detailStartRow !== '' ? Number(fields.detailStartRow) : undefined,
+        columnMap: jsonField(fields.columnMap),
+        isDefault: fields.isDefault != null ? fields.isDefault === 'true' || fields.isDefault === '1' : undefined,
+        templateFileName: fields.templateFileName || undefined,
+      });
+      templatePath = file ? await saveUploadedTemplate(file.fileName, file.content) : assertTemplate(body.templateFileName);
+    } else {
+      body = FormatCreate.parse(request.body ?? {});
+      templatePath = assertTemplate(body.templateFileName);
+    }
     const f = await app.prisma.$transaction(async (tx) => {
       if (body.isDefault) await tx.deliveryNoteFormat.updateMany({ where: { isDefault: true }, data: { isDefault: false } });
       return tx.deliveryNoteFormat.create({

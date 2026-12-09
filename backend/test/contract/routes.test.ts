@@ -21,7 +21,7 @@ interface Operation {
 }
 
 /** 他の担当が実装中なので、未登録でも許容する操作 */
-const PENDING_ELSEWHERE: RegExp[] = [/^\/imports(\/|$)/];
+const PENDING_ELSEWHERE: RegExp[] = [];
 
 /** パラメータ名だけが契約と違う（ルートとしては一致する）既知の食い違い。新しく増えたら失敗させる */
 const KNOWN_PARAM_NAME_MISMATCHES = [
