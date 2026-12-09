@@ -83,6 +83,16 @@ npm test
 - 状態を変える処理と、それに伴う記録（履歴・仕訳・通知キュー）は、1つのトランザクションで行う。
 - 発行済みの帳票（送付した見積書・納品明細・請求書）は後から変えない。ファイルを保存し、パスとハッシュ値を `documents` テーブルに記録する。
 
+### 共通サービス（M2・M3 で全員が使う。形を変えるときは全員に相談）
+
+| やりたいこと | 呼ぶもの |
+|---|---|
+| 通知を出す | `notify(db, { event, userIds?, roles?, customerId?, caseId?, title, body?, linkPath? })`（`services/notificationService.ts`）。イベントは `NotificationEvent`（03 §6）。メール対象は `email_status=PENDING` で積むだけ（送信ジョブは TODO） |
+| 仕訳を保存する | `postJournal(tx, { date, sourceType, sourceId?, description, lines, reversalOfId?, createdBy? })`（`services/journalService.ts`）。`lines` は `domain/journalRules.ts` の `saleJournal()` などの結果。貸借不一致・締め済みの月・未登録の科目は `JournalRuleError`。番号は `nextNumber(tx,'J')` |
+| 出荷確定で売上を作る | `recordSaleForShipment(tx, shipmentId)`（`services/salesService.ts`）。出荷担当は確定のトランザクション内で呼ぶだけ。中身は請求担当が実装 |
+| PDF を作る | `renderPdf(docDefinition): Promise<Buffer>`（`documents/pdf/base.ts`）。既定フォントは `templates/fonts/` の Noto Sans JP（`PDF_FONT_PATH` で差し替え可） |
+| 帳票ファイルを保存する | `saveDocument(db, { docType, fileName, content, generatedBy? })`（`services/documentService.ts`）→ `STORAGE_DIR/documents/YYYYMM/` に保存し `documents` 行を返す。読むときは `readDocument(doc)` |
+
 ## 6. API 契約の守り方
 
 - **契約が先、実装が後**。`openapi.yaml` に無いエンドポイントやフィールドを実装しない。
