@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PrintLink</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/">Print<span>Link</span></a>
+    <span class="proto-tag">プロトタイプ（データはこのブラウザ内にだけ保存）</span>
+    <div class="topbar-right">
+      <label class="role-label">ログイン中
+        <select id="role-select"></select>
+      </label>
+      <button class="btn ghost small" id="reset-btn" title="サンプルデータを初期状態に戻します">デモを初期化</button>
+    </div>
+  </header>
+  <div class="shell">
+    <nav id="sidenav"></nav>
+    <main id="view"></main>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+
+  <!-- ビルド不要：通常の script で読み込む（file:// でも動作） -->
+  <script src="js/store.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/views-common.js"></script>
+  <script src="js/views-case.js"></script>
+  <script src="js/views-dept.js"></script>
+  <script src="js/views-docs.js"></script>
+  <script src="js/views-portal.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
