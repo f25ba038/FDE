@@ -1,0 +1,33 @@
+import type { PrismaClient } from '@prisma/client';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { authRoutes } from './handlers/auth.js';
+import { registerAuth } from './plugins/auth.js';
+import { registerErrorHandler } from './plugins/errorHandler.js';
+import { registerPrisma } from './plugins/prisma.js';
+
+export interface BuildAppOptions {
+  logger?: boolean;
+  prisma?: PrismaClient;
+  sessionSecret?: string;
+}
+
+const DEV_SECRET = 'dev-only-session-secret-change-me-32chars!!';
+
+export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInstance> {
+  const app = Fastify({ logger: opts.logger ?? false });
+
+  registerErrorHandler(app);
+  registerPrisma(app, opts.prisma);
+  await registerAuth(app, opts.sessionSecret ?? process.env.SESSION_SECRET ?? DEV_SECRET);
+
+  // TODO: fastify-openapi-glue で openapi.yaml の operationId とハンドラーを結ぶ
+  await app.register(
+    async (api) => {
+      api.get('/health', async () => ({ status: 'ok' }));
+      await api.register(authRoutes);
+    },
+    { prefix: '/api/v1' },
+  );
+
+  return app;
+}

@@ -1,0 +1,463 @@
+// PrintLink — 段階1のテーブル（docs/design/04_データベース設計.md と一致させる）
+// 区分値は SQLite で enum が使えないため String（アプリ側で検証）。
+// 日付だけの項目は String（YYYY-MM-DD）、日時は DateTime。
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- 3.1 認証・ユーザー ----------
+
+model User {
+  id                 Int       @id @default(autoincrement())
+  email              String    @unique
+  passwordHash       String    @map("password_hash")
+  name               String
+  role               String
+  customerId         Int?      @map("customer_id")
+  canApproveDiscount Boolean   @default(false) @map("can_approve_discount")
+  isActive           Boolean   @default(true) @map("is_active")
+  lastLoginAt        DateTime? @map("last_login_at")
+  version            Int       @default(1)
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  customer Customer? @relation("CustomerUsers", fields: [customerId], references: [id])
+  sessions Session[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id
+  userId    Int      @map("user_id")
+  data      String   @default("{}") // @fastify/session のセッション内容（JSON）
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// ---------- 3.2 マスタ ----------
+
+model Customer {
+  id                   Int      @id @default(autoincrement())
+  customerCode         String   @unique @map("customer_code")
+  name                 String
+  nameKana             String?  @map("name_kana")
+  postalCode           String?  @map("postal_code")
+  address              String?
+  phone                String?
+  email                String?
+  contactName          String?  @map("contact_name")
+  salesUserId          Int?     @map("sales_user_id")
+  billingMode          String   @default("MONTHLY") @map("billing_mode")
+  closingDay           Int      @default(31) @map("closing_day")
+  paymentMonthOffset   Int      @default(1) @map("payment_month_offset")
+  paymentDay           Int      @default(31) @map("payment_day")
+  deliveryNoteFormatId Int?     @map("delivery_note_format_id")
+  note                 String?
+  isActive             Boolean  @default(true) @map("is_active")
+  version              Int      @default(1)
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+  createdBy            Int?     @map("created_by")
+  updatedBy            Int?     @map("updated_by")
+
+  users             User[]            @relation("CustomerUsers")
+  deliveryAddresses DeliveryAddress[]
+  cases             Case[]
+
+  @@map("customers")
+}
+
+model DeliveryAddress {
+  id          Int      @id @default(autoincrement())
+  customerId  Int      @map("customer_id")
+  name        String
+  postalCode  String?  @map("postal_code")
+  address     String?
+  phone       String?
+  contactName String?  @map("contact_name")
+  isDefault   Boolean  @default(false) @map("is_default")
+  isActive    Boolean  @default(true) @map("is_active")
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  customer Customer @relation(fields: [customerId], references: [id])
+  cases    Case[]
+  orders   Order[]
+
+  @@map("delivery_addresses")
+}
+
+model ProductType {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique
+  name      String
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  cases Case[]
+
+  @@map("product_types")
+}
+
+model Item {
+  id          Int      @id @default(autoincrement())
+  itemCode    String   @unique @map("item_code")
+  category    String
+  name        String
+  spec        String?
+  unit        String
+  taxCategory String   @default("STANDARD_10") @map("tax_category")
+  costType    String?  @map("cost_type")
+  note        String?
+  isActive    Boolean  @default(true) @map("is_active")
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  prices          ItemPrice[]
+  casesAsPaper    Case[]           @relation("CasePaper")
+  caseProcessings CaseProcessing[]
+  quoteLines      QuoteLine[]
+
+  @@map("items")
+}
+
+model ItemPrice {
+  id            Int      @id @default(autoincrement())
+  itemId        Int      @map("item_id")
+  effectiveFrom String   @map("effective_from")
+  unitPrice     Int      @map("unit_price")
+  unitCost      Int?     @map("unit_cost")
+  note          String?
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  item Item @relation(fields: [itemId], references: [id])
+
+  @@unique([itemId, effectiveFrom])
+  @@map("item_prices")
+}
+
+model Equipment {
+  id            Int      @id @default(autoincrement())
+  code          String   @unique
+  name          String
+  processType   String   @map("process_type")
+  allowsOverlap Boolean  @default(false) @map("allows_overlap")
+  sortOrder     Int      @default(0) @map("sort_order")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  reservations ScheduleReservation[]
+
+  @@map("equipments")
+}
+
+model Holiday {
+  id        Int      @id @default(autoincrement())
+  date      String   @unique
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("holidays")
+}
+
+model CompanySetting {
+  id                    Int      @id @default(1)
+  companyName           String   @map("company_name")
+  postalCode            String?  @map("postal_code")
+  address               String?
+  phone                 String?
+  email                 String?
+  invoiceRegistrationNo String?  @map("invoice_registration_no")
+  bankAccountText       String?  @map("bank_account_text")
+  defaultQuoteValidDays Int      @default(30) @map("default_quote_valid_days")
+  defaultTaxRate        Int      @default(10) @map("default_tax_rate")
+  portalEnabled         Boolean  @default(true) @map("portal_enabled")
+  fiscalYearStartMonth  Int      @default(4) @map("fiscal_year_start_month")
+  version               Int      @default(1)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@map("company_settings")
+}
+
+model NumberSequence {
+  sequenceKey String   @map("sequence_key")
+  period      String
+  lastValue   Int      @default(0) @map("last_value")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@id([sequenceKey, period])
+  @@map("number_sequences")
+}
+
+// ---------- 3.3 案件・受付・見積 ----------
+
+model Case {
+  id                Int      @id @default(autoincrement())
+  caseNo            String   @unique @map("case_no")
+  status            String
+  customerId        Int      @map("customer_id")
+  receivedDate      String   @map("received_date")
+  source            String
+  isReorder         Boolean  @default(false) @map("is_reorder")
+  copiedFromCaseId  Int?     @map("copied_from_case_id")
+  title             String
+  productTypeId     Int      @map("product_type_id")
+  quantity          Int
+  paperItemId       Int?     @map("paper_item_id")
+  finishedSize      String?  @map("finished_size")
+  printSpec         String?  @map("print_spec")
+  pageCount         Int?     @map("page_count")
+  specNote          String?  @map("spec_note")
+  requestedDueDate  String   @map("requested_due_date")
+  answeredDueDate   String?  @map("answered_due_date")
+  confirmedDueDate  String?  @map("confirmed_due_date")
+  deliveryAddressId Int?     @map("delivery_address_id")
+  salesUserId       Int?     @map("sales_user_id")
+  productionUserId  Int?     @map("production_user_id")
+  customerReference String?  @map("customer_reference")
+  lostReason        String?  @map("lost_reason")
+  note              String?
+  version           Int      @default(1)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  createdBy         Int?     @map("created_by")
+  updatedBy         Int?     @map("updated_by")
+
+  customer        Customer         @relation(fields: [customerId], references: [id])
+  productType     ProductType      @relation(fields: [productTypeId], references: [id])
+  paperItem       Item?            @relation("CasePaper", fields: [paperItemId], references: [id])
+  deliveryAddress DeliveryAddress? @relation(fields: [deliveryAddressId], references: [id])
+  copiedFrom      Case?            @relation("CaseCopy", fields: [copiedFromCaseId], references: [id])
+  copies          Case[]           @relation("CaseCopy")
+
+  processings       CaseProcessing[]
+  activities        CaseActivity[]
+  attachments       Attachment[]
+  dueDateInquiries  DueDateInquiry[]
+  reservations      ScheduleReservation[]
+  quotes            Quote[]
+  order             Order?
+
+  @@map("cases")
+}
+
+model CaseProcessing {
+  id        Int      @id @default(autoincrement())
+  caseId    Int      @map("case_id")
+  itemId    Int      @map("item_id")
+  note      String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  case Case @relation(fields: [caseId], references: [id])
+  item Item @relation(fields: [itemId], references: [id])
+
+  @@map("case_processings")
+}
+
+model CaseActivity {
+  id          Int      @id @default(autoincrement())
+  caseId      Int      @map("case_id")
+  type        String
+  message     String
+  payload     String?
+  actorUserId Int?     @map("actor_user_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  case Case @relation(fields: [caseId], references: [id])
+
+  @@map("case_activities")
+}
+
+model Attachment {
+  id          Int      @id @default(autoincrement())
+  caseId      Int      @map("case_id")
+  fileName    String   @map("file_name")
+  storedPath  String   @map("stored_path")
+  sizeBytes   Int?     @map("size_bytes")
+  contentType String?  @map("content_type")
+  uploadedBy  Int?     @map("uploaded_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  case Case @relation(fields: [caseId], references: [id])
+
+  @@map("attachments")
+}
+
+model DueDateInquiry {
+  id               Int       @id @default(autoincrement())
+  caseId           Int       @map("case_id")
+  requestedBy      Int       @map("requested_by")
+  requestedDueDate String    @map("requested_due_date")
+  message          String?
+  status           String
+  answer           String?
+  answeredDueDate  String?   @map("answered_due_date")
+  answerMessage    String?   @map("answer_message")
+  answeredBy       Int?      @map("answered_by")
+  answeredAt       DateTime? @map("answered_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  case Case @relation(fields: [caseId], references: [id])
+
+  @@map("due_date_inquiries")
+}
+
+model ScheduleReservation {
+  id             Int       @id @default(autoincrement())
+  caseId         Int       @map("case_id")
+  workOrderId    Int?      @map("work_order_id") // 段階2で FK を張る
+  equipmentId    Int       @map("equipment_id")
+  processType    String    @map("process_type")
+  purpose        String    @default("NORMAL")
+  assigneeUserId Int?      @map("assignee_user_id")
+  plannedStart   DateTime  @map("planned_start")
+  plannedEnd     DateTime  @map("planned_end")
+  actualStart    DateTime? @map("actual_start")
+  actualEnd      DateTime? @map("actual_end")
+  status         String
+  holdExpiresOn  String?   @map("hold_expires_on")
+  releasedReason String?   @map("released_reason")
+  note           String?
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  case      Case      @relation(fields: [caseId], references: [id])
+  equipment Equipment @relation(fields: [equipmentId], references: [id])
+
+  @@index([equipmentId, plannedStart])
+  @@map("schedule_reservations")
+}
+
+model Quote {
+  id              Int       @id @default(autoincrement())
+  caseId          Int       @map("case_id")
+  quoteNo         String    @map("quote_no")
+  revision        Int       @default(1)
+  status          String
+  issueDate       String    @map("issue_date")
+  validUntil      String    @map("valid_until")
+  answeredDueDate String    @map("answered_due_date")
+  customerName    String    @map("customer_name")
+  subtotal        Int
+  discountAmount  Int       @default(0) @map("discount_amount")
+  discountReason  String?   @map("discount_reason")
+  taxableAmount   Int       @map("taxable_amount")
+  taxRate         Int       @map("tax_rate")
+  taxAmount       Int       @map("tax_amount")
+  totalAmount     Int       @map("total_amount")
+  estimatedCost   Int?      @map("estimated_cost")
+  approvalStatus  String    @default("NOT_REQUIRED") @map("approval_status")
+  approvedBy      Int?      @map("approved_by")
+  approvedAt      DateTime? @map("approved_at")
+  issuedBy        Int       @map("issued_by")
+  sentAt          DateTime? @map("sent_at")
+  acceptedAt      DateTime? @map("accepted_at")
+  documentId      Int?      @map("document_id") // 段階2で documents への FK を張る
+  note            String?
+  version         Int       @default(1)
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  case             Case              @relation(fields: [caseId], references: [id])
+  lines            QuoteLine[]
+  approvalRequests ApprovalRequest[]
+  orders           Order[]
+
+  @@unique([quoteNo, revision])
+  @@map("quotes")
+}
+
+model QuoteLine {
+  id        Int      @id @default(autoincrement())
+  quoteId   Int      @map("quote_id")
+  lineNo    Int      @map("line_no")
+  itemId    Int?     @map("item_id")
+  itemName  String   @map("item_name")
+  spec      String?
+  quantity  Int
+  unit      String
+  unitPrice Int      @map("unit_price")
+  amount    Int
+  unitCost  Int?     @map("unit_cost")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  item  Item? @relation(fields: [itemId], references: [id])
+
+  @@map("quote_lines")
+}
+
+model ApprovalRequest {
+  id              Int       @id @default(autoincrement())
+  quoteId         Int       @map("quote_id")
+  requestedBy     Int       @map("requested_by")
+  requestedAt     DateTime  @default(now()) @map("requested_at")
+  requestComment  String?   @map("request_comment")
+  decision        String?
+  decidedBy       Int?      @map("decided_by")
+  decidedAt       DateTime? @map("decided_at")
+  decisionComment String?   @map("decision_comment")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  quote Quote @relation(fields: [quoteId], references: [id])
+
+  @@map("approval_requests")
+}
+
+model Order {
+  id                Int      @id @default(autoincrement())
+  orderNo           String   @unique @map("order_no")
+  caseId            Int      @unique @map("case_id")
+  quoteId           Int      @map("quote_id")
+  orderDate         String   @map("order_date")
+  orderChannel      String   @map("order_channel")
+  customerPoNo      String?  @map("customer_po_no")
+  quantity          Int
+  confirmedDueDate  String   @map("confirmed_due_date")
+  dataFileName      String?  @map("data_file_name")
+  deliveryAddressId Int      @map("delivery_address_id")
+  taxableAmount     Int      @map("taxable_amount")
+  taxRate           Int      @map("tax_rate")
+  taxAmount         Int      @map("tax_amount")
+  totalAmount       Int      @map("total_amount")
+  note              String?
+  version           Int      @default(1)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  createdBy         Int?     @map("created_by")
+  updatedBy         Int?     @map("updated_by")
+
+  case            Case            @relation(fields: [caseId], references: [id])
+  quote           Quote           @relation(fields: [quoteId], references: [id])
+  deliveryAddress DeliveryAddress @relation(fields: [deliveryAddressId], references: [id])
+
+  @@map("orders")
+}
