@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import multipart from '@fastify/multipart';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { apiDocsRoutes } from './handlers/apiDocs.js';
 import { authRoutes } from './handlers/auth.js';
 import { casesRoutes } from './handlers/cases.js';
 import { scheduleRoutes } from './handlers/schedule.js';
@@ -39,6 +40,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await registerAuth(app, opts.sessionSecret ?? process.env.SESSION_SECRET ?? DEV_SECRET);
   // multipart/form-data（添付・取込・テンプレートのアップロード）。上限は各ルートで readMultipart に渡す
   await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024, files: 5 } });
+
+  await app.register(apiDocsRoutes);
 
   // TODO: fastify-openapi-glue で openapi.yaml の operationId とハンドラーを結ぶ
   await app.register(
