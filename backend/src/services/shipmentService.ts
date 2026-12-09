@@ -13,7 +13,7 @@ import { AppError } from '../plugins/errorHandler.js';
 import { addActivity, changeStatus, type Actor } from './caseService.js';
 import { notify } from './notificationService.js';
 import { nextNumber } from './numberingService.js';
-import { recordSaleForShipment } from './salesService.js';
+import { cancelSaleForShipment, recordSaleForShipment } from './salesService.js';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -329,7 +329,8 @@ export async function cancelShipment(
     if (wasShipped) {
       // 請求済み（INVOICED 以降）の案件は changeStatus の assertTransition で 422 になる
       await syncCaseStatus(tx, s.order, siblings, actor);
-      // TODO(請求担当): 売上の取消と J2（SALE_CANCEL）仕訳。salesService に関数ができたらここで呼ぶ
+      // 売上の取消と逆仕訳 J2（SALE_CANCEL）。請求書に載っている売上なら 422 で全体を戻す
+      await cancelSaleForShipment(tx, s.id);
     }
     await addActivity(tx, s.order.caseId, 'SHIPMENT_CANCELLED', `出荷 ${s.shipmentNo} を取り消しました（${body.reason}）`, actor.id, {
       shipmentId: s.id,
