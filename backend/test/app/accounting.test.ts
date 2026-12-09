@@ -299,4 +299,22 @@ describe('月次締め', () => {
     expect(reopened.statusCode).toBe(200);
     expect(reopened.json().status).toBe('OPEN');
   });
+
+  it('解除の理由・実行者・日時を accounting_periods に保存する', async () => {
+    const acc = await t.login('accounting@example.com');
+    const admin = await t.login('admin@example.com');
+    expect((await t.call(acc, { method: 'POST', url: '/api/v1/accounting-periods/2026-11/close' })).statusCode).toBe(200);
+    const res = await t.call(admin, {
+      method: 'POST',
+      url: '/api/v1/accounting-periods/2026-11/reopen',
+      payload: { reason: '請求書の訂正のため' },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ status: 'OPEN', reopenReason: '請求書の訂正のため' });
+    expect(res.json().reopenedByName).toBeTruthy();
+    const row = await t.prisma.accountingPeriod.findUniqueOrThrow({ where: { period: '2026-11' } });
+    const adminUser = await t.prisma.user.findUniqueOrThrow({ where: { email: 'admin@example.com' } });
+    expect(row).toMatchObject({ status: 'OPEN', reopenReason: '請求書の訂正のため', reopenedBy: adminUser.id });
+    expect(row.reopenedAt).toBeInstanceOf(Date);
+  });
 });

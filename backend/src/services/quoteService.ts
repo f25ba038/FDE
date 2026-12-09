@@ -574,7 +574,9 @@ export async function sendQuote(prisma: PrismaClient, quoteId: number, version: 
       caseId: q.caseId,
       title: `お見積りをお送りしました（${displayNo(q)}）`,
       body: `御見積金額（税込） ${q.totalAmount}円 / 有効期限 ${q.validUntil}`,
-      linkPath: `/portal/cases/${q.caseId}`,
+      linkPath: `/quotes/${quoteId}`,
+      portalLinkPath: `/portal/cases/${q.caseId}`,
+      documentIds: [doc.id],
     });
   });
   return getQuote(prisma, quoteId, user);

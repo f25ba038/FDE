@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requireRole } from '../plugins/auth.js';
 import { AppError } from '../plugins/errorHandler.js';
+import { getPortalInvoice, getPortalInvoicePdf, listPortalInvoices } from '../services/invoiceService.js';
 import * as portal from '../services/portalService.js';
 import { getQuotePdf } from '../services/quoteService.js';
 import { sendPdf } from './quotes.js';
@@ -96,6 +97,28 @@ export async function portalRoutes(app: FastifyInstance): Promise<void> {
     const user = requireCustomer(request);
     const { quoteId } = IdParam('quoteId').parse(request.params) as { quoteId: number };
     const { fileName, content } = await getQuotePdf(app.prisma, quoteId, { customerId: user.customerId });
+    return sendPdf(reply, fileName, content);
+  });
+
+  // operationId: listPortalInvoices（自社の発行済み以降の請求書）
+  app.get('/portal/invoices', async (request) => {
+    const user = requireCustomer(request);
+    const q = ListQuery.parse(request.query ?? {});
+    return listPortalInvoices(app.prisma, user.customerId, q);
+  });
+
+  // operationId: getPortalInvoice
+  app.get('/portal/invoices/:invoiceId', async (request) => {
+    const user = requireCustomer(request);
+    const { invoiceId } = IdParam('invoiceId').parse(request.params) as { invoiceId: number };
+    return getPortalInvoice(app.prisma, user.customerId, invoiceId);
+  });
+
+  // operationId: getPortalInvoicePdf
+  app.get('/portal/invoices/:invoiceId/pdf', async (request, reply) => {
+    const user = requireCustomer(request);
+    const { invoiceId } = IdParam('invoiceId').parse(request.params) as { invoiceId: number };
+    const { fileName, content } = await getPortalInvoicePdf(app.prisma, user.customerId, invoiceId);
     return sendPdf(reply, fileName, content);
   });
 }

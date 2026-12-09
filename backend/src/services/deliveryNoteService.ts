@@ -158,13 +158,15 @@ export async function sendDeliveryNote(prisma: PrismaClient, id: number, actor: 
     const res = await tx.deliveryNote.updateMany({ where: { id, sentAt: null }, data: { sentAt: new Date(), sentBy: actor.id } });
     if (res.count === 0) throw new AppError('CONFLICT');
     const c = n.shipment.order.case;
-    // TODO: 顧客へのメール送信（Excel 添付）。いまは notify の email_status=PENDING に積むだけ
+    // 顧客ユーザーと担当営業へ。メールには納品明細 Excel を添付する（送信は jobs/mailQueue.ts）
     await notify(tx, {
       event: 'DELIVERY_NOTE_SENT',
       customerId: c.customerId,
       userIds: c.salesUserId ? [c.salesUserId] : [],
       caseId: c.id,
       title: `納品明細を送付しました：${c.title}（${n.shipment.shipmentNo}）`,
+      portalLinkPath: `/portal/cases/${c.id}`,
+      documentIds: [n.documentId],
     });
     await addActivity(tx, c.id, 'DELIVERY_NOTE_SENT', `納品明細（${n.shipment.shipmentNo}）を送付しました`, actor.id, {
       deliveryNoteId: id,

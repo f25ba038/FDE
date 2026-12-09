@@ -4887,6 +4887,24 @@ paths:
                         type: array
                         items:
                           $ref: '#/components/schemas/PortalInvoice'
+  /portal/invoices/{invoiceId}:
+    get:
+      tags: [portal]
+      operationId: getPortalInvoice
+      summary: 請求書の詳細（自社の発行済み以降だけ。他社・下書き・取消は 404）
+      x-stage: 3
+      x-roles: [CUSTOMER]
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalInvoiceDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /portal/invoices/{invoiceId}/pdf:
     get:
       tags: [portal]
@@ -8264,6 +8282,17 @@ components:
           type: string
           format: date-time
           nullable: true
+        reopenReason:
+          type: string
+          nullable: true
+          description: 直近の締め解除の理由
+        reopenedByName:
+          type: string
+          nullable: true
+        reopenedAt:
+          type: string
+          format: date-time
+          nullable: true
 
     # ---------------- データ移行 ----------------
     ImportJob:
@@ -8518,3 +8547,68 @@ components:
         paidStatus:
           type: string
           enum: [UNPAID, PARTIALLY_PAID, PAID]
+        paidAmount:
+          type: integer
+        balance:
+          type: integer
+        sentAt:
+          type: string
+          format: date-time
+          nullable: true
+    PortalInvoiceDetail:
+      allOf:
+        - $ref: '#/components/schemas/PortalInvoice'
+        - type: object
+          required: [customerName, registrationNo, billingType, subtotal, taxAmount, lines, taxSummaries]
+          properties:
+            customerName:
+              type: string
+            registrationNo:
+              type: string
+            billingType:
+              $ref: '#/components/schemas/BillingMode'
+            periodFrom:
+              type: string
+              format: date
+              nullable: true
+            periodTo:
+              type: string
+              format: date
+              nullable: true
+            subtotal:
+              type: integer
+            taxAmount:
+              type: integer
+            lines:
+              type: array
+              items:
+                type: object
+                required: [lineNo, transactionDate, description, quantity, unit, amount, taxRate]
+                properties:
+                  lineNo:
+                    type: integer
+                  transactionDate:
+                    type: string
+                    format: date
+                  description:
+                    type: string
+                  quantity:
+                    type: integer
+                  unit:
+                    type: string
+                  amount:
+                    type: integer
+                  taxRate:
+                    type: integer
+            taxSummaries:
+              type: array
+              items:
+                type: object
+                required: [taxRate, taxableAmount, taxAmount]
+                properties:
+                  taxRate:
+                    type: integer
+                  taxableAmount:
+                    type: integer
+                  taxAmount:
+                    type: integer
