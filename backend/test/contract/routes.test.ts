@@ -21,7 +21,7 @@ interface Operation {
 }
 
 /** 他の担当が実装中なので、未登録でも許容する操作 */
-const PENDING_ELSEWHERE: RegExp[] = [/^\/imports(\/|$)/, /^\/portal\/invoices(\/|$)/];
+const PENDING_ELSEWHERE: RegExp[] = [/^\/imports(\/|$)/];
 
 /** パラメータ名だけが契約と違う（ルートとしては一致する）既知の食い違い。新しく増えたら失敗させる */
 const KNOWN_PARAM_NAME_MISMATCHES = [
@@ -113,7 +113,7 @@ afterAll(() => app.close());
 describe('API 契約（openapi.yaml）とルート登録', () => {
   it('契約の paths × method を読み取れる', () => {
     expect(server).toBe('/api/v1');
-    expect(operations.length).toBe(159);
+    expect(operations.length).toBe(161);
     expect(new Set(operations.map((o) => `${o.method} ${o.path}`)).size).toBe(operations.length);
   });
 
