@@ -1,6 +1,13 @@
 import type { PrismaClient } from '@prisma/client';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { authRoutes } from './handlers/auth.js';
+import { casesRoutes } from './handlers/cases.js';
+import { scheduleRoutes } from './handlers/schedule.js';
+import { orderRoutes } from './handlers/orders.js';
+import { quoteRoutes } from './handlers/quotes.js';
+import { dashboardRoutes } from './handlers/dashboard.js';
+import { notificationsRoutes } from './handlers/notifications.js';
+import { portalRoutes } from './handlers/portal.js';
 import { customerRoutes } from './handlers/customers.js';
 import { masterRoutes } from './handlers/masters.js';
 import { userRoutes } from './handlers/users.js';
@@ -28,6 +35,13 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     async (api) => {
       api.get('/health', async () => ({ status: 'ok' }));
       await api.register(authRoutes);
+      await api.register(casesRoutes);
+      await api.register(scheduleRoutes);
+      await api.register(quoteRoutes);
+      await api.register(orderRoutes);
+      await api.register(dashboardRoutes);
+      await api.register(notificationsRoutes);
+      await api.register(portalRoutes);
       await api.register(customerRoutes);
       await api.register(masterRoutes);
       await api.register(userRoutes);
