@@ -7,7 +7,8 @@
 
 - **PrintLink** は、ある印刷会社の業務改善のためのシステム（チーム4の授業実習のチーム開発）。
 - 目的：見積依頼〜受注〜製造〜出荷〜納品〜請求〜入金〜会計までの**案件データを1本の流れでつなぎ**、Excel間の手転記・紙の作業指示書・チャット／メール依存をなくすこと。
-- 現在のフェーズ：**設計完了・実装前**（2026-12-09）。提案書 `提案書チーム4.md`（v1.0、3名の個人案を統合）をもとに、`docs/design/` に設計ドキュメント一式を作成済み。次は段階1（マスタ・受付〜受注）の実装。
+- 現在のフェーズ：**バックエンド実装中（段階1〜3 の API をおおむね実装、統合中）**（2026-12-09）。提案書 `提案書チーム4.md`（v1.0、3名の個人案を統合）をもとに `docs/design/` に設計一式を作成し、`backend/` に Fastify＋Prisma＋SQLite の API を実装した（PR #27〜#33。#33 が統合ブランチ）。デモ用データ（`backend/prisma/seedDemo.ts`）と Render 公開（`render.yaml`）を準備中。フロントは React 版が未着手で、`frontend/` はプロトタイプのまま。
+- **起動方法（バックエンド）**：ルートで `npm install` → `cd backend && npx prisma generate && npm run db:reset`（DB は `prisma db push` 運用、マイグレーションファイルなし）→ 任意で `npx tsx prisma/seedDemo.ts`（各状態の案件がそろうデモデータ。冪等）→ `npm run dev`（:3000）。テストは `npx tsc --noEmit && npx vitest run`。API を試す画面 `/docs` は PR #23 のマージ後に使える。Render では起動のたびに `db push → seed.ts → seedDemo.ts` を実行する。詳細と既知の TODO は `backend/AGENTS.md` §4・§7.1。
 - これとは別に、旧提案書（v0.02）§4 をもとにした**フロントエンドのプロトタイプ**が `frontend/` にある（PR #11 で dev に取り込み済み）。ビルド不要の HTML / CSS / JavaScript で、`frontend/index.html` を開くだけで動き、データは localStorage に保存する。業務ルールは `frontend/js/store.js` に集約している。詳細は `frontend/README.md`。main の `frontend/` は `.github/workflows/pages.yml` で GitHub Pages（https://f25ba038.github.io/FDE/）に自動で公開される（データは各利用者のブラウザ内のみ）。
 - **方針の食い違い（未決・§7）**：プロトタイプ作成時に「バックエンドは作らない（ユーザー指示・2026-12-09）」としたが、`docs/design/` は React + Vite / Node.js + Fastify のバックエンドあり構成で設計されている。どちらを採るかチームで決めるまで、片方に勝手に合わせないこと。
 - 提案書の読み手は**顧客（印刷会社）**。丁寧語・です／ます調で書く。費用の数値は未確定（【確認後に記入】）であり、推測で埋めないこと。

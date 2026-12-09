@@ -35,8 +35,8 @@
 backend/
 ├── prisma/
 │   ├── schema.prisma   … テーブル定義（04_データベース設計.md と必ず一致させる）
-│   ├── migrations/
-│   └── seed.ts         … マスタ・開発用ユーザー・サンプル案件
+│   ├── seed.ts         … マスタ・開発用ユーザー・勘定科目（冪等。テストもこれを使う）
+│   └── seedDemo.ts     … デモ用の案件（各状態1件・顧客3社）。サービス関数を通して作る（冪等）
 ├── templates/          … 帳票テンプレート（納品明細.xlsx など）、フォント
 ├── storage/            … 生成した帳票・添付ファイル（git 管理外）
 ├── src/
@@ -57,13 +57,21 @@ backend/
 ## 4. 開発の始め方
 
 ```bash
-npm install          # リポジトリのルートで実行
-cp backend/.env.example backend/.env   # DATABASE_URL, SESSION_SECRET, MAIL_TRANSPORT, STORAGE_DIR
-npm run gen:api      # openapi.yaml から src/generated/api.d.ts を生成
-npm run db:reset     # マイグレーション ＋ シード
-npm run dev          # backend(:3000) と frontend(:5173) を起動
-npm test
+npm install                         # リポジトリのルートで実行
+cd backend
+# 環境変数：DATABASE_URL（例 file:./dev.db）, SESSION_SECRET, MAIL_TRANSPORT=console, STORAGE_DIR=./storage
+npx prisma generate
+npm run db:reset                    # prisma db push --force-reset ＋ seed.ts（マスタ・ユーザー）
+npx tsx prisma/seedDemo.ts          # 任意：デモ用の案件（各状態1件）。2回目以降は何もしない
+npm run dev                         # API サーバー（:3000）
+npx tsc --noEmit && npx vitest run  # 型チェックとテスト
 ```
+
+- DB は **`prisma db push` 運用**（マイグレーションファイルは作らない。2026-12-09 時点）。`schema.prisma` を直したら `npm run db:push`（データを捨ててよければ `db:reset`）。テストも `test/helpers/testApp.ts` が一時 SQLite に `db push` → `seed` してから動く。
+- ログイン：`seed.ts` のユーザー（`sales@example.com` など、パスワードはすべて `password123`）。
+- Render（`render.yaml`）では起動のたびに `db push` → `seed.ts` → `seedDemo.ts` → サーバー起動。SQLite はサーバー内のファイルなので、再デプロイでデモデータの状態に戻る。
+- API を試す画面 `/docs`（Swagger UI）は PR #23（feat/deploy-render）で追加予定。マージ後は `http://localhost:3000/docs` や Render の URL の `/docs` から、デモデータを使って業務の流れを試せる。
+- デモデータ（`prisma/seedDemo.ts`）：顧客参照番号 `DEMO-01`〜`DEMO-10` の案件。受付・納期確認中・見積送付済・受注確定・製造中・分納中（2回のうち1回出荷）・出荷済・請求済・入金済（完了）・失注。日付は実行日からの相対。冪等の判定は「`DEMO-` で始まる顧客参照番号の案件があるか」。
 
 ## 5. 業務ルールの置き場所
 
@@ -107,9 +115,23 @@ npm test
 
 ## 7. データベース
 
-- スキーマの変更は `prisma/schema.prisma` を直して `npx prisma migrate dev --name <内容>` を実行し、マイグレーションのファイルもコミットする。
-- テーブル・カラムを変えたら、`docs/design/04_データベース設計.md` も同じ PR で直す。
-- シード（`seed.ts`）には、フロント担当が画面を確認できるだけのサンプルを入れる（各状態の案件・分納中の案件・未入金の請求など）。
+- スキーマの変更は `prisma/schema.prisma` を直して `npm run db:push` で反映する（現在は `db push` 運用でマイグレーションファイルは無い。本番運用に移るときに `prisma migrate` へ切り替える）。
+- テーブル・カラムを変えたら、`docs/design/04_データベース設計.md` も同じ PR で直す（2026-12-09 に突き合わせ済み。`sessions.data` などを反映）。
+- シードは2つに分ける。`seed.ts`＝マスタ・ユーザー・勘定科目（テストの前提。案件は入れない）、`seedDemo.ts`＝画面確認・デモ用の案件。デモの案件は**必ずサービス関数（caseService / quoteService / orderService / productionService / shipmentService / invoiceService / paymentService）を通して作る**（採番・状態遷移・仕訳の整合性を保つため。直接 INSERT しない）。サービスの形を変えたら `test/app/seedDemo.test.ts` が通ることを確かめる。
+
+## 7.1 現在のフェーズと既知の TODO（2026-12-09）
+
+- フェーズ：段階1〜3 の API をおおむね実装済み（PR #27〜#33 を #33 で統合中）。デモデータと Render 公開の準備中。
+- 既知の TODO（コード中の `TODO` も参照）：
+  - fastify-openapi-glue による `openapi.yaml` との自動結合・検証（`src/app.ts`）。`gen:api` も未導入
+  - メール送信キュー（`notifications.email_status=PENDING` を送る jobs）。見積書・請求書・納品明細の添付送信
+  - `@fastify/multipart`（添付ファイル・納品明細書式テンプレートのアップロード）
+  - 定期処理の node-cron 起動の確認（見積の期限切れ・仮押さえ解放）
+  - 失注時に有効な見積を LOST にする（`caseService.closeCase`）、案件コピー時の見積明細の写し（`copyCase`）
+  - トップ画面のやることリストの残り（CHECK_PREFLIGHT 以降）、納期遵守率
+  - 会計年度の繰越・損益振替（試算表は運用開始からの累計）
+  - データ移行（既存 Excel の取込）
+  - `prisma migrate` への切り替え（本番運用時）
 
 ## 8. テスト方針
 
